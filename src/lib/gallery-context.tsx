@@ -61,7 +61,9 @@ type GalleryState = {
   ensureUrls: (ids: string[]) => void;
   /** La imagen falló: se descarta la URL y se pide otra. */
   markStale: (id: string) => void;
-  toggle: (photoId: string) => Promise<"ok" | "limit_reached" | "error">;
+  toggle: (
+    photoId: string,
+  ) => Promise<"ok" | "limit_reached" | "already_submitted" | "error">;
   submit: () => Promise<boolean>;
   leave: () => Promise<void>;
 };
@@ -251,6 +253,30 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Relee el manifiesto sin pasar por el estado de carga: la pantalla sigue
+   * visible y solo cambia lo que el servidor diga (p. ej. que la selección ya
+   * se envió desde otro dispositivo).
+   */
+  const refresh = useCallback(async () => {
+    const stored = await getActiveSession();
+    if (!stored) return;
+    try {
+      const result = await fetchManifest(stored);
+      tokenRef.current = result.session.token;
+      setSession(result.session);
+      setManifest(result.manifest);
+      setSelected(new Set(result.manifest.selectedPhotoIds));
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === "session_invalid") {
+        void expire(stored.galleryId);
+        return;
+      }
+      // Sin red el sello llega en la próxima carga; el aviso ya se mostró.
+      console.warn("No se pudo refrescar el manifiesto", cause);
+    }
+  }, [expire]);
+
   const toggle = useCallback<GalleryState["toggle"]>(
     async (photoId) => {
       const token = tokenRef.current;
@@ -271,11 +297,17 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
             return "error";
           }
           if (cause.code === "limit_reached") return "limit_reached";
+          // Se envió desde otro dispositivo: se trae el estado sellado para
+          // que la pantalla deje de ofrecer corazones.
+          if (cause.code === "already_submitted") {
+            void refresh();
+            return "already_submitted";
+          }
         }
         return "error";
       }
     },
-    [expire],
+    [expire, refresh],
   );
 
   const submit = useCallback(async () => {

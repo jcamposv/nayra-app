@@ -35,6 +35,15 @@ export default function PhotoViewerScreen() {
   );
   const [index, setIndex] = useState(initialIndex);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
   // Ids ya pedidos. Sin esto, cada preview que llega vuelve a disparar el
   // efecto y las vecinas se piden dos y tres veces antes de resolver.
   const requested = useRef<Set<string>>(new Set());
@@ -102,6 +111,25 @@ export default function PhotoViewerScreen() {
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
 
+  const onToggle = useCallback(
+    async (id: string) => {
+      const result = await toggle(id);
+      const message =
+        result === "limit_reached"
+          ? t("gallery.limitReached", {
+              limit: manifest?.gallery.selectionLimit ?? 0,
+            })
+          : result === "already_submitted"
+            ? t("gallery.alreadySubmitted")
+            : null;
+      if (!message) return;
+      setNotice(message);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+    },
+    [toggle, t, manifest?.gallery.selectionLimit],
+  );
+
   const current = photos[index];
   const isSelected = current ? selected.has(current.id) : false;
   const locked = manifest?.gallery.selectionSubmittedAt != null;
@@ -167,7 +195,7 @@ export default function PhotoViewerScreen() {
               isSelected ? "gallery.unselect" : "gallery.select",
             )}
             accessibilityState={{ selected: isSelected }}
-            onPress={() => void toggle(current.id)}
+            onPress={() => void onToggle(current.id)}
             style={({ pressed }) => [
               styles.heartButton,
               isSelected && styles.heartButtonSelected,
@@ -184,6 +212,18 @@ export default function PhotoViewerScreen() {
               {t(isSelected ? "gallery.unselect" : "gallery.select")}
             </Text>
           </Pressable>
+        </View>
+      ) : null}
+
+      {/* Fuera del bloque del corazón: si la selección quedó sellada el
+          corazón desaparece, pero el aviso tiene que seguir viéndose. */}
+      {notice ? (
+        <View
+          style={[styles.notice, { bottom: insets.bottom + spacing.md + 64 }]}
+          accessibilityRole="alert"
+          pointerEvents="none"
+        >
+          <Text style={styles.noticeText}>{notice}</Text>
         </View>
       ) : null}
     </View>
@@ -246,6 +286,20 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(20, 18, 16, 0.65)",
   },
   heartButtonSelected: { backgroundColor: colors.secondary },
+  notice: {
+    position: "absolute",
+    left: spacing.md,
+    right: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.secondary,
+  },
+  noticeText: {
+    fontFamily: fonts.sans,
+    color: colors.canvas,
+    fontSize: fontSize.sm,
+    textAlign: "center",
+  },
   heartLabel: {
     fontFamily: fonts.sansSemibold,
     color: colors.canvas,

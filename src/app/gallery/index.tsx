@@ -85,12 +85,16 @@ export default function GalleryGridScreen() {
   const onToggle = useCallback(
     async (id: string) => {
       const result = await toggle(id);
-      if (result === "limit_reached") {
-        setNotice(
-          t("gallery.limitReached", {
-            limit: manifest?.gallery.selectionLimit ?? 0,
-          }),
-        );
+      const message =
+        result === "limit_reached"
+          ? t("gallery.limitReached", {
+              limit: manifest?.gallery.selectionLimit ?? 0,
+            })
+          : result === "already_submitted"
+            ? t("gallery.alreadySubmitted")
+            : null;
+      if (message) {
+        setNotice(message);
         setTimeout(() => setNotice(null), 2600);
       }
     },
