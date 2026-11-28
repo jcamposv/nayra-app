@@ -15,5 +15,5 @@
       "env": { "EXPO_PUBLIC_API_URL": "https://app.nayraphoto.com" }
     }
   },
-  "submit": { "production": {} }
+  "submit": { "production": { "ios": { "ascAppId": "6806884784" } } }
 }
