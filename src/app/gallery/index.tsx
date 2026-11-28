@@ -106,6 +106,7 @@ export default function GalleryGridScreen() {
         <PhotoTile
           id={item.id}
           url={urls[item.id]?.url ?? null}
+          code={item.code}
           selected={selected.has(item.id)}
           columnWidth={columnWidth}
           ratio={ratio}

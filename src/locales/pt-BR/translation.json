@@ -48,7 +48,10 @@
     "prev": "Foto anterior",
     "next": "Próxima foto",
     "counter": "{{current}} de {{total}}",
-    "madeWith": "Feito com"
+    "madeWith": "Feito com",
+    "photoCode": "Foto {{code}}",
+    "selectedCodes": "Códigos das suas fotos",
+    "selectedCodesHint": "Use-os para falar de uma foto com seu fotógrafo."
   },
   "download": {
     "title": "Já tem seu código de download?",

@@ -138,10 +138,21 @@ export default function PhotoViewerScreen() {
           <X size={20} color={colors.canvas} strokeWidth={2} />
         </Pressable>
 
-        <View style={styles.counterPill}>
-          <Text style={styles.counter}>
-            {t("gallery.counter", { current: index + 1, total: photos.length })}
-          </Text>
+        <View style={styles.pills}>
+          {current?.code ? (
+            <View
+              style={styles.counterPill}
+              accessible
+              accessibilityLabel={t("gallery.photoCode", { code: current.code })}
+            >
+              <Text style={[styles.counter, styles.code]}>{current.code}</Text>
+            </View>
+          ) : null}
+          <View style={styles.counterPill}>
+            <Text style={styles.counter}>
+              {t("gallery.counter", { current: index + 1, total: photos.length })}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -204,6 +215,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: "rgba(20, 18, 16, 0.55)",
   },
+  pills: { flexDirection: "row", gap: spacing.sm },
   counterPill: {
     height: 30,
     justifyContent: "center",
@@ -216,6 +228,7 @@ const styles = StyleSheet.create({
     color: colors.canvas,
     fontSize: fontSize.xs,
   },
+  code: { fontFamily: fonts.sansSemibold, fontVariant: ["tabular-nums"] },
   bottom: {
     position: "absolute",
     bottom: 0,
