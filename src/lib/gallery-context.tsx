@@ -48,7 +48,7 @@ const BATCH_MAX = 100;
  */
 const GENERATE_CONCURRENCY = 3;
 
-type Entry = { url: string; expiresAt: number };
+type Entry = { url: string; expiresAt: number; code?: string };
 
 type GalleryState = {
   session: StoredSession | null;
@@ -119,7 +119,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         Object.fromEntries(
           result.manifest.thumbs.map((t) => [
             t.id,
-            { url: t.url, expiresAt: Date.parse(t.expiresAt) },
+            { url: t.url, expiresAt: Date.parse(t.expiresAt), code: t.code },
           ]),
         ),
       );
@@ -163,7 +163,9 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     const ids = [...pending.current].slice(0, BATCH_MAX);
     pending.current.clear();
     if (!token || ids.length === 0) return;
-    const merge = (entries: { id: string; url: string; expiresAt: string }[]) => {
+    const merge = (
+      entries: { id: string; url: string; expiresAt: string; code?: string }[],
+    ) => {
       if (entries.length === 0) return;
       setUrls((prev) => {
         const next = { ...prev };
@@ -171,6 +173,9 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           next[entry.id] = {
             url: entry.url,
             expiresAt: Date.parse(entry.expiresAt),
+            // La ruta de una sola foto no trae código: se conserva el que ya
+            // había en vez de borrarlo.
+            code: entry.code ?? prev[entry.id]?.code,
           };
         }
         return next;

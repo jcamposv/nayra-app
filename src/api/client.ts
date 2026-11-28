@@ -110,7 +110,13 @@ export type PhotoMeta = {
   code?: string;
 };
 
-export type SignedUrl = { id: string; url: string; expiresAt: string };
+export type SignedUrl = {
+  id: string;
+  url: string;
+  expiresAt: string;
+  /** Mismo código que `PhotoMeta.code`; opcional por la misma razón. */
+  code?: string;
+};
 
 export type Manifest = {
   gallery: {

@@ -92,7 +92,14 @@ export const PhotoTile = memo(function PhotoTile({
 
       {/* Solo se muestra: nunca se graba en la imagen ni en las descargas. */}
       {code ? (
-        <View style={styles.code} pointerEvents="none">
+        // Oculta para el lector de pantalla: el código ya va en la etiqueta
+        // de la miniatura y se anunciaría dos veces.
+        <View
+          style={styles.code}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <Text style={styles.codeText}>{code}</Text>
         </View>
       ) : null}
