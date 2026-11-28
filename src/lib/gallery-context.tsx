@@ -48,7 +48,7 @@ const BATCH_MAX = 100;
  */
 const GENERATE_CONCURRENCY = 3;
 
-type Entry = { url: string; expiresAt: number };
+type Entry = { url: string; expiresAt: number; code?: string };
 
 type GalleryState = {
   session: StoredSession | null;
@@ -61,7 +61,9 @@ type GalleryState = {
   ensureUrls: (ids: string[]) => void;
   /** La imagen falló: se descarta la URL y se pide otra. */
   markStale: (id: string) => void;
-  toggle: (photoId: string) => Promise<"ok" | "limit_reached" | "error">;
+  toggle: (
+    photoId: string,
+  ) => Promise<"ok" | "limit_reached" | "already_submitted" | "error">;
   submit: () => Promise<boolean>;
   leave: () => Promise<void>;
 };
@@ -119,7 +121,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         Object.fromEntries(
           result.manifest.thumbs.map((t) => [
             t.id,
-            { url: t.url, expiresAt: Date.parse(t.expiresAt) },
+            { url: t.url, expiresAt: Date.parse(t.expiresAt), code: t.code },
           ]),
         ),
       );
@@ -163,7 +165,9 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     const ids = [...pending.current].slice(0, BATCH_MAX);
     pending.current.clear();
     if (!token || ids.length === 0) return;
-    const merge = (entries: { id: string; url: string; expiresAt: string }[]) => {
+    const merge = (
+      entries: { id: string; url: string; expiresAt: string; code?: string }[],
+    ) => {
       if (entries.length === 0) return;
       setUrls((prev) => {
         const next = { ...prev };
@@ -171,6 +175,9 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           next[entry.id] = {
             url: entry.url,
             expiresAt: Date.parse(entry.expiresAt),
+            // La ruta de una sola foto no trae código: se conserva el que ya
+            // había en vez de borrarlo.
+            code: entry.code ?? prev[entry.id]?.code,
           };
         }
         return next;
@@ -246,6 +253,30 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Relee el manifiesto sin pasar por el estado de carga: la pantalla sigue
+   * visible y solo cambia lo que el servidor diga (p. ej. que la selección ya
+   * se envió desde otro dispositivo).
+   */
+  const refresh = useCallback(async () => {
+    const stored = await getActiveSession();
+    if (!stored) return;
+    try {
+      const result = await fetchManifest(stored);
+      tokenRef.current = result.session.token;
+      setSession(result.session);
+      setManifest(result.manifest);
+      setSelected(new Set(result.manifest.selectedPhotoIds));
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === "session_invalid") {
+        void expire(stored.galleryId);
+        return;
+      }
+      // Sin red el sello llega en la próxima carga; el aviso ya se mostró.
+      console.warn("No se pudo refrescar el manifiesto", cause);
+    }
+  }, [expire]);
+
   const toggle = useCallback<GalleryState["toggle"]>(
     async (photoId) => {
       const token = tokenRef.current;
@@ -266,11 +297,17 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
             return "error";
           }
           if (cause.code === "limit_reached") return "limit_reached";
+          // Se envió desde otro dispositivo: se trae el estado sellado para
+          // que la pantalla deje de ofrecer corazones.
+          if (cause.code === "already_submitted") {
+            void refresh();
+            return "already_submitted";
+          }
         }
         return "error";
       }
     },
-    [expire],
+    [expire, refresh],
   );
 
   const submit = useCallback(async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/button";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
-import { colors, fonts, fontSize, spacing } from "@/lib/theme";
+import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
 
 export default function SubmitSelectionScreen() {
   const { t, i18n } = useTranslation();
@@ -44,6 +44,11 @@ export default function SubmitSelectionScreen() {
   const extras = limit === null ? 0 : Math.max(0, count - limit);
   const price = gallery.extraPhotoPriceCents;
 
+  // En el orden de la galería, que es el que ve el fotógrafo.
+  const codes = manifest.photos
+    .filter((photo) => selected.has(photo.id) && photo.code)
+    .map((photo) => photo.code);
+
   const description =
     extras > 0 && price !== null
       ? t("gallery.confirmDescriptionExtras", {
@@ -55,8 +60,11 @@ export default function SubmitSelectionScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View
-        style={[
+      {/* Con muchas favoritas la lista de códigos crece: se desplaza en vez
+          de empujar los botones fuera de la pantalla. */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
           styles.content,
           { maxWidth: contentWidth },
           isTablet && styles.centered,
@@ -64,8 +72,17 @@ export default function SubmitSelectionScreen() {
       >
         <Text style={styles.title}>{t("gallery.confirmTitle")}</Text>
         <Text style={styles.body}>{description}</Text>
+        {codes.length > 0 ? (
+          <View style={styles.codes}>
+            <Text style={styles.codesTitle}>{t("gallery.selectedCodes")}</Text>
+            <Text style={styles.codesList} selectable>
+              {codes.join(", ")}
+            </Text>
+            <Text style={styles.codesHint}>{t("gallery.selectedCodesHint")}</Text>
+          </View>
+        ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-      </View>
+      </ScrollView>
       <View style={styles.actions}>
         <Button
           label={t("gallery.submit")}
@@ -89,7 +106,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.canvas,
     paddingHorizontal: spacing.lg,
   },
-  content: { flex: 1, justifyContent: "center", gap: spacing.md, width: "100%" },
+  scroll: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: spacing.md,
+    width: "100%",
+    paddingVertical: spacing.lg,
+  },
   centered: { alignSelf: "center" },
   title: {
     fontFamily: fonts.serifSemibold,
@@ -101,6 +125,29 @@ const styles = StyleSheet.create({
     fontSize: fontSize.md,
     color: colors.muted,
     lineHeight: 24,
+  },
+  codes: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  codesTitle: {
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.sm,
+    color: colors.foreground,
+  },
+  codesList: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.md,
+    color: colors.foreground,
+    fontVariant: ["tabular-nums"],
+    lineHeight: 24,
+  },
+  codesHint: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.xs,
+    color: colors.muted,
   },
   error: {
     fontFamily: fonts.sans,

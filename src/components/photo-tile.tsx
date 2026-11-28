@@ -1,14 +1,16 @@
 import { memo, useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
 import { Heart } from "lucide-react-native";
 
-import { colors, radius } from "@/lib/theme";
+import { colors, fonts, fontSize, radius } from "@/lib/theme";
 
 type Props = {
   id: string;
   url: string | null;
+  /** Código para nombrar la foto; sin él no se pinta la etiqueta. */
+  code?: string;
   selected: boolean;
   /** Ancho de columna; el alto sale de la proporción real de la foto. */
   columnWidth: number;
@@ -30,6 +32,7 @@ type Props = {
 export const PhotoTile = memo(function PhotoTile({
   id,
   url,
+  code,
   selected,
   columnWidth,
   ratio,
@@ -60,7 +63,11 @@ export const PhotoTile = memo(function PhotoTile({
     <View style={cell}>
       <Pressable
         accessibilityRole="imagebutton"
-        accessibilityLabel={t("gallery.openPhoto")}
+        accessibilityLabel={
+          code
+            ? `${t("gallery.openPhoto")}, ${t("gallery.photoCode", { code })}`
+            : t("gallery.openPhoto")
+        }
         onPress={open}
         // Solo opacidad: no mueve los límites del ítem ni dispara layout.
         style={({ pressed }) => [styles.press, pressed && styles.pressed]}
@@ -82,6 +89,20 @@ export const PhotoTile = memo(function PhotoTile({
           style={styles.image}
         />
       </Pressable>
+
+      {/* Solo se muestra: nunca se graba en la imagen ni en las descargas. */}
+      {code ? (
+        // Oculta para el lector de pantalla: el código ya va en la etiqueta
+        // de la miniatura y se anunciaría dos veces.
+        <View
+          style={styles.code}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text style={styles.codeText}>{code}</Text>
+        </View>
+      ) : null}
 
       {locked ? null : (
         <Pressable
@@ -125,4 +146,21 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.92)",
   },
   heartSelected: { backgroundColor: colors.secondary },
+  // Esquina opuesta al corazón y pequeña: identifica sin tapar la foto.
+  code: {
+    position: "absolute",
+    left: 8,
+    top: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    backgroundColor: "rgba(20, 18, 16, 0.6)",
+  },
+  codeText: {
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.xs,
+    color: colors.canvas,
+    fontVariant: ["tabular-nums"],
+    letterSpacing: 0.4,
+  },
 });

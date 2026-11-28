@@ -103,9 +103,20 @@ export type PhotoMeta = {
   w: number | null;
   h: number | null;
   position: number;
+  /**
+   * Código corto para nombrar la foto ("014") al hablar con el fotógrafo.
+   * Ya viene formateado; opcional mientras haya backends que no lo envían.
+   */
+  code?: string;
 };
 
-export type SignedUrl = { id: string; url: string; expiresAt: string };
+export type SignedUrl = {
+  id: string;
+  url: string;
+  expiresAt: string;
+  /** Mismo código que `PhotoMeta.code`; opcional por la misma razón. */
+  code?: string;
+};
 
 export type Manifest = {
   gallery: {
