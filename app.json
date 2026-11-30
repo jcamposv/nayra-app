@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nayra",
     "slug": "nayra-app",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "scheme": "nayra",
     "userInterfaceStyle": "light",
