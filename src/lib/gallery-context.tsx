@@ -85,7 +85,9 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   const [urls, setUrls] = useState<Record<string, Entry>>({});
 
   const urlsRef = useRef(urls);
-  urlsRef.current = urls;
+  useEffect(() => {
+    urlsRef.current = urls;
+  }, [urls]);
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tokenRef = useRef<string | null>(null);

@@ -1,7 +1,7 @@
 {
   "name": "nayra-app",
   "main": "expo-router/entry",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "dependencies": {
     "@expo/ui": "~57.0.14",
     "@shopify/flash-list": "2.0.2",
@@ -21,6 +21,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.2",
     "expo-system-ui": "~57.0.3",
+    "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.2",
     "i18next": "^26.4.0",
     "lucide-react-native": "^1.37.0",

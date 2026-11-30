@@ -134,6 +134,66 @@ La sesión es un token HMAC que guarda el propio dispositivo; el servidor no
 guarda ninguna fila por sesión. Cuando el fotógrafo regenera el enlace en su
 panel, la sesión muere sola en el siguiente request.
 
+## Releases & OTA
+
+Los cambios **solo de JS/assets** se publican con EAS Update, sin pasar por la
+revisión de las tiendas. La app busca la actualización al arrancar, la baja en
+segundo plano (`checkAutomatically: ON_LOAD`, `fallbackToCacheTimeout: 0`) y la
+aplica en el **siguiente** arranque: nunca bloquea el splash.
+
+- **Canales:** el perfil `preview` de `eas.json` escucha el canal `preview`;
+  `production`, el canal `production`. Cada canal lee la rama del mismo nombre.
+- **`runtimeVersion: fingerprint`:** una actualización solo llega a binarios
+  con el mismo código nativo. Si cambian dependencias nativas, plugins,
+  `app.json` o `eas.json`, cambia el fingerprint y **hace falta un build nuevo**
+  (y subirlo a las tiendas); las OTA viejas no le llegan.
+- **`EXPO_PUBLIC_API_URL`** se incrusta al empaquetar. Para las OTA sale de las
+  variables de EAS del entorno que pasas con `--environment`
+  (`eas env:list preview|production`). En SDK 57 `eas update` exige
+  `--environment` y falla sin él; el caso de usar el `.env` local cuando falta
+  solo aplica a SDK 54 y anteriores.
+
+Nada llega a clientes sin el visto bueno del dueño: primero `preview`, se
+prueba en un build de preview, y solo entonces se promueve a `production`.
+
+```bash
+# 1. Publicar en preview (build interno)
+npx eas-cli update --channel preview --environment preview -m "qué cambia"
+
+# 2. Probar en un build de preview: abrir (baja), cerrar y volver a abrir (aplica).
+#    Android e iOS tienen fingerprints distintos, así que el paso 1 imprime
+#    DOS "Update group ID" (uno por plataforma). Si no los anotaste:
+npx eas-cli update:list --branch preview
+
+# 3. Con el OK del dueño, promover ESOS grupos a producción (mismo bundle).
+#    Una vez por plataforma:
+npx eas-cli update:republish --group <GROUP_ID_ANDROID> --destination-branch production -m "qué cambia"
+npx eas-cli update:republish --group <GROUP_ID_IOS> --destination-branch production -m "qué cambia"
+
+# Rollback en producción: republica el grupo anterior de la rama
+# (si no hay anterior, vuelve al bundle embebido en el binario).
+# También una vez por plataforma, con el último grupo de cada una:
+npx eas-cli update:list --branch production
+npx eas-cli update:rollback <GROUP_ID_ANDROID>
+npx eas-cli update:rollback <GROUP_ID_IOS>
+
+# Rollback directo al bundle que trae el binario de la tienda.
+# Va por runtime, así que una vez por plataforma con SU "Runtime Version"
+# (sale en `update:list --branch production`):
+npx eas-cli update:roll-back-to-embedded --channel production --platform android --runtime-version <RUNTIME_ANDROID>
+npx eas-cli update:roll-back-to-embedded --channel production --platform ios --runtime-version <RUNTIME_IOS>
+```
+
+Los rollbacks también se aplican en el siguiente arranque, igual que las
+actualizaciones.
+
+Los cambios nativos siguen el camino de siempre: subir `version` en
+`app.json` y `package.json`, `eas build --profile production` y `eas submit`.
+
+**16 KB (Google Play):** las `.so` de 64 bits de los AAB de SDK 57 ya están
+alineadas a 16 KB (`p_align 0x4000`) y el bundle se genera con
+`PAGE_ALIGNMENT_16K`; no hace falta configuración extra.
+
 ## Capturas para las tiendas
 
 ```bash
