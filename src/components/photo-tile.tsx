@@ -97,8 +97,7 @@ export const PhotoTile = memo(function PhotoTile({
         <View
           style={styles.code}
           pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
+          aria-hidden
         >
           <Text style={styles.codeText}>{code}</Text>
         </View>

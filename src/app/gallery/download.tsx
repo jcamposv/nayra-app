@@ -154,8 +154,7 @@ export default function DownloadScreen() {
             source={{ uri: cover, cacheKey: "gallery-cover" }}
             contentFit="cover"
             transition={220}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
+            aria-hidden
             style={styles.cover}
           />
         ) : null}

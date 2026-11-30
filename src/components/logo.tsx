@@ -1,5 +1,11 @@
 import { memo } from "react";
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
 
 import { colors, dark, fonts } from "@/lib/theme";
@@ -11,7 +17,11 @@ const COLIBRI_PATH =
 type Variant = "default" | "inverse";
 
 const TINTS: Record<Variant, { tile: string; bird: string; word: string }> = {
-  default: { tile: colors.foreground, bird: colors.canvas, word: colors.foreground },
+  default: {
+    tile: colors.foreground,
+    bird: colors.canvas,
+    word: colors.foreground,
+  },
   // Marca negativa, sobre fondo oscuro.
   inverse: { tile: dark.foreground, bird: dark.canvas, word: dark.foreground },
 };
@@ -29,19 +39,17 @@ export const NayraIcon = memo(function NayraIcon({
 }) {
   const tint = TINTS[variant];
   return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox="0 0 340 340"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Rect width={340} height={340} rx={68} fill={tint.tile} />
-      <G transform="translate(40,52)">
-        <Path d={COLIBRI_PATH} fill={tint.bird} />
-      </G>
-      <Circle cx={286} cy={58} r={16} fill={colors.amber} />
-    </Svg>
+    // `aria-hidden` y no las props legadas: react-native-web ya no las
+    // reconoce y acaban como atributos sueltos en el DOM.
+    <View aria-hidden>
+      <Svg width={size} height={size} viewBox="0 0 340 340">
+        <Rect width={340} height={340} rx={68} fill={tint.tile} />
+        <G transform="translate(40,52)">
+          <Path d={COLIBRI_PATH} fill={tint.bird} />
+        </G>
+        <Circle cx={286} cy={58} r={16} fill={colors.amber} />
+      </Svg>
+    </View>
   );
 });
 
@@ -72,13 +80,21 @@ export const Logo = memo(function Logo({
       accessible
       accessibilityRole="image"
       accessibilityLabel="Nayra"
-      style={[stacked ? styles.stack : styles.row, { gap: stacked ? 16 : Math.round(size / 3) }, style]}
+      style={[
+        stacked ? styles.stack : styles.row,
+        { gap: stacked ? 16 : Math.round(size / 3) },
+        style,
+      ]}
     >
       <NayraIcon size={size} variant={variant} />
       <Text
         style={[
           styles.word,
-          { fontSize: word, letterSpacing: -0.045 * word, color: TINTS[variant].word },
+          {
+            fontSize: word,
+            letterSpacing: -0.045 * word,
+            color: TINTS[variant].word,
+          },
         ]}
       >
         nayra
