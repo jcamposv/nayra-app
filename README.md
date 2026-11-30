@@ -148,8 +148,10 @@ aplica en el **siguiente** arranque: nunca bloquea el splash.
   `app.json` o `eas.json`, cambia el fingerprint y **hace falta un build nuevo**
   (y subirlo a las tiendas); las OTA viejas no le llegan.
 - **`EXPO_PUBLIC_API_URL`** se incrusta al empaquetar. Para las OTA sale de las
-  variables de EAS de cada entorno (`eas env:list preview|production`), por eso
-  `--environment` es obligatorio: sin él usaría tu `.env` local.
+  variables de EAS del entorno que pasas con `--environment`
+  (`eas env:list preview|production`). En SDK 57 `eas update` exige
+  `--environment` y falla sin él; el caso de usar el `.env` local cuando falta
+  solo aplica a SDK 54 y anteriores.
 
 Nada llega a clientes sin el visto bueno del dueño: primero `preview`, se
 prueba en un build de preview, y solo entonces se promueve a `production`.
@@ -175,8 +177,11 @@ npx eas-cli update:list --branch production
 npx eas-cli update:rollback <GROUP_ID_ANDROID>
 npx eas-cli update:rollback <GROUP_ID_IOS>
 
-# Rollback directo al bundle que trae el binario de la tienda
-npx eas-cli update:roll-back-to-embedded --channel production
+# Rollback directo al bundle que trae el binario de la tienda.
+# Va por runtime, así que una vez por plataforma con SU "Runtime Version"
+# (sale en `update:list --branch production`):
+npx eas-cli update:roll-back-to-embedded --channel production --platform android --runtime-version <RUNTIME_ANDROID>
+npx eas-cli update:roll-back-to-embedded --channel production --platform ios --runtime-version <RUNTIME_IOS>
 ```
 
 Los rollbacks también se aplican en el siguiente arranque, igual que las
