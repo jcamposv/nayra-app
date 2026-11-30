@@ -196,6 +196,15 @@ actualizaciones.
 Los cambios nativos siguen el camino de siempre: subir `version` en
 `app.json` y `package.json`, `eas build --profile production` y `eas submit`.
 
+**OTA para la 1.0.2 de las tiendas:** desde el merge del ícono, splash y
+tipografías embebidas, `main` tiene otro fingerprint y sus OTA ya no llegan a
+la 1.0.2 (runtimes iOS `27828b3f83f199bb003498ff08311a86f27dd359`, Android
+`743394974e7ff89515dee0aa99a5112fe0601f0b`). Mientras haya usuarios en 1.0.2,
+una OTA para ellos se publica desde una rama creada en `536158e` (último
+commit de `main` con ese runtime), con el arreglo aplicado encima; antes de
+publicar, comprobar que `npx expo-updates fingerprint:generate --platform ios|android`
+da esos dos hashes.
+
 **16 KB (Google Play):** las `.so` de 64 bits de los AAB de SDK 57 ya están
 alineadas a 16 KB (`p_align 0x4000`) y el bundle se genera con
 `PAGE_ALIGNMENT_16K`; no hace falta configuración extra.
