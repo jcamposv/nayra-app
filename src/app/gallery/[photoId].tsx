@@ -19,6 +19,7 @@ import { fetchPreview, type PhotoMeta } from "@/api/client";
 import { useGallery } from "@/lib/gallery-context";
 import { ProtectedLine } from "@/components/protected-line";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { codeCharsFor, fitPhotoCode } from "@/lib/photo-code";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 60 } as const;
 
@@ -26,6 +27,9 @@ export default function PhotoViewerScreen() {
   const { t } = useTranslation();
   const { photoId } = useLocalSearchParams<{ photoId: string }>();
   const { width } = useWindowDimensions();
+  // Cada lado de la barra (cerrar | contador | código) se lleva lo que deja
+  // el contador ("12 de 340", ~96 px).
+  const sideWidth = (width - 96) / 2;
   // Alto del área de la foto, entre la barra de arriba y los controles.
   const [stageHeight, setStageHeight] = useState(0);
   const insets = useSafeAreaInsets();
@@ -166,10 +170,14 @@ export default function PhotoViewerScreen() {
             <Text
               style={styles.code}
               numberOfLines={1}
-              ellipsizeMode="head"
               accessibilityLabel={t("gallery.photoCode", { code: current.code })}
             >
-              {current.code}
+              {/* Cortado por delante: el número y el " · 2" siempre a la
+                  vista (en la web `ellipsizeMode="head"` no existe). */}
+              {fitPhotoCode(
+                current.code,
+                codeCharsFor(sideWidth - spacing.md, fontSize.xs, 0.8),
+              )}
             </Text>
           ) : null}
         </View>
@@ -246,7 +254,12 @@ const styles = StyleSheet.create({
   },
   // Lados iguales: el contador queda centrado aunque haya código.
   side: { flex: 1, flexDirection: "row" },
-  sideEnd: { justifyContent: "flex-end", paddingRight: spacing.md - spacing.xs },
+  // Margen a la izquierda: el código no queda pegado al contador.
+  sideEnd: {
+    justifyContent: "flex-end",
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.md - spacing.xs,
+  },
   iconButton: {
     width: 44,
     height: 44,
