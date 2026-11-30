@@ -2,12 +2,20 @@
   "expo": {
     "name": "Nayra",
     "slug": "nayra-app",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "scheme": "nayra",
     "userInterfaceStyle": "light",
     "icon": "./assets/images/icon.png",
     "backgroundColor": "#F4EEE4",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f71be424-7b58-4946-9a5b-139f6f826255",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "ios": {
       "bundleIdentifier": "com.nayraphoto.app",
       "supportsTablet": true,

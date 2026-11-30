@@ -134,6 +134,56 @@ La sesión es un token HMAC que guarda el propio dispositivo; el servidor no
 guarda ninguna fila por sesión. Cuando el fotógrafo regenera el enlace en su
 panel, la sesión muere sola en el siguiente request.
 
+## Releases & OTA
+
+Los cambios **solo de JS/assets** se publican con EAS Update, sin pasar por la
+revisión de las tiendas. La app busca la actualización al arrancar, la baja en
+segundo plano (`checkAutomatically: ON_LOAD`, `fallbackToCacheTimeout: 0`) y la
+aplica en el **siguiente** arranque: nunca bloquea el splash.
+
+- **Canales:** el perfil `preview` de `eas.json` escucha el canal `preview`;
+  `production`, el canal `production`. Cada canal lee la rama del mismo nombre.
+- **`runtimeVersion: fingerprint`:** una actualización solo llega a binarios
+  con el mismo código nativo. Si cambian dependencias nativas, plugins,
+  `app.json` o `eas.json`, cambia el fingerprint y **hace falta un build nuevo**
+  (y subirlo a las tiendas); las OTA viejas no le llegan.
+- **`EXPO_PUBLIC_API_URL`** se incrusta al empaquetar. Para las OTA sale de las
+  variables de EAS de cada entorno (`eas env:list preview|production`), por eso
+  `--environment` es obligatorio: sin él usaría tu `.env` local.
+
+Nada llega a clientes sin el visto bueno del dueño: primero `preview`, se
+prueba en un build de preview, y solo entonces se promueve a `production`.
+
+```bash
+# 1. Publicar en preview (build interno)
+npx eas-cli update --channel preview --environment preview -m "qué cambia"
+
+# 2. Probar en un build de preview (abrir, cerrar, volver a abrir).
+#    Anotar el "Update group ID" que imprimió el paso 1, o buscarlo:
+npx eas-cli update:list --branch preview
+
+# 3. Con el OK del dueño, promover ESE grupo a producción (mismo bundle)
+npx eas-cli update:republish --group <GROUP_ID> --destination-branch production -m "qué cambia"
+
+# Rollback en producción: republica el grupo anterior de la rama
+# (si no hay anterior, vuelve al bundle embebido en el binario)
+npx eas-cli update:list --branch production          # GROUP_ID del último
+npx eas-cli update:rollback <GROUP_ID>
+
+# Rollback directo al bundle que trae el binario de la tienda
+npx eas-cli update:roll-back-to-embedded --channel production
+```
+
+Los rollbacks también se aplican en el siguiente arranque, igual que las
+actualizaciones.
+
+Los cambios nativos siguen el camino de siempre: subir `version` en
+`app.json` y `package.json`, `eas build --profile production` y `eas submit`.
+
+**16 KB (Google Play):** las `.so` de 64 bits de los AAB de SDK 57 ya están
+alineadas a 16 KB (`p_align 0x4000`) y el bundle se genera con
+`PAGE_ALIGNMENT_16K`; no hace falta configuración extra.
+
 ## Capturas para las tiendas
 
 ```bash
