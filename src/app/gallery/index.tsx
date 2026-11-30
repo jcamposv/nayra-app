@@ -12,17 +12,25 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { ImageOff, Menu } from "lucide-react-native";
 
 import type { PhotoMeta } from "@/api/client";
 import { Button } from "@/components/button";
 import { GalleryMenu } from "@/components/gallery-menu";
 import { PhotoTile } from "@/components/photo-tile";
-import { Wordmark } from "@/components/wordmark";
+import { Logo } from "@/components/logo";
+import { ProtectedLine } from "@/components/protected-line";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import {
+  colors,
+  fonts,
+  fontSize,
+  radius,
+  serifTracking,
+  spacing,
+} from "@/lib/theme";
 
 const GAP = spacing.sm;
 
@@ -52,7 +60,13 @@ export default function GalleryGridScreen() {
     leave,
   } = useGallery();
   const [notice, setNotice] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [chosenFilter, setFilter] = useState<Filter>("all");
+  // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
+  // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
+  const filter: Filter = selected.size > 0 ? chosenFilter : "all";
+  // Y se olvida la elección (ajuste durante el render, sin efecto): al
+  // marcar otra favorita no se salta solo a «Favoritas».
+  if (selected.size === 0 && chosenFilter !== "all") setFilter("all");
   const [menuOpen, setMenuOpen] = useState(false);
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
@@ -88,6 +102,7 @@ export default function GalleryGridScreen() {
       const message =
         result === "limit_reached"
           ? t("gallery.limitReached", {
+              count: manifest?.gallery.selectionLimit ?? 0,
               limit: manifest?.gallery.selectionLimit ?? 0,
             })
           : result === "already_submitted"
@@ -130,7 +145,7 @@ export default function GalleryGridScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.foreground} />
       </View>
     );
   }
@@ -138,7 +153,7 @@ export default function GalleryGridScreen() {
   if (error || !manifest) {
     return (
       <SafeAreaView style={styles.center}>
-        <ImageOff size={28} color={colors.subtle} strokeWidth={1.5} />
+        <ImageOff size={24} color={colors.foreground} strokeWidth={1.25} />
         <Text style={styles.errorTitle}>{t("gallery.notFoundTitle")}</Text>
         <Text style={styles.errorBody}>{t(error ?? "gallery.notFound")}</Text>
       </SafeAreaView>
@@ -148,10 +163,14 @@ export default function GalleryGridScreen() {
   const { gallery, studio } = manifest;
   const count = selected.size;
   const limit = gallery.selectionLimit;
-  const counter =
-    limit === null
-      ? t("gallery.counterUnlimited", { count })
-      : t("gallery.counterIncluded", { count, limit });
+  // El número va en tinta y con peso: es lo que el cliente busca de un vistazo.
+  const counter = (
+    <Trans
+      i18nKey={limit === null ? "gallery.counterUnlimited" : "gallery.counterIncluded"}
+      values={{ count, limit }}
+      components={{ b: <Text style={styles.counterStrong} /> }}
+    />
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -165,7 +184,7 @@ export default function GalleryGridScreen() {
           hitSlop={8}
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
-          <Menu size={22} color={colors.foreground} strokeWidth={1.75} />
+          <Menu size={24} color={colors.foreground} strokeWidth={1.25} />
         </Pressable>
 
         {/* Con `custom_branding` manda la marca del estudio; sin ella, la de
@@ -179,7 +198,7 @@ export default function GalleryGridScreen() {
               style={styles.studioLogo}
             />
           ) : (
-            <Wordmark width={92} />
+            <Logo size={24} />
           )}
         </View>
 
@@ -187,7 +206,7 @@ export default function GalleryGridScreen() {
       </View>
 
       <View style={[styles.titleBlock, isTablet && styles.titleBlockTablet]}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
           {gallery.title}
         </Text>
         <Text style={styles.subtitle} numberOfLines={1}>
@@ -197,31 +216,37 @@ export default function GalleryGridScreen() {
         </Text>
       </View>
 
-      {count > 0 ? (
-        <View
-          style={styles.filters}
-          accessibilityRole="tablist"
-        >
+      {/* Pestañas siempre que haya fotos, como en la maqueta. Sin favoritas
+          «Favoritas» queda desactivada y se vuelve a «Todas»: quitar la
+          última no deja al cliente en una lista vacía. */}
+      {all.length > 0 ? (
+        <View style={styles.tabs} accessibilityRole="tablist">
           {(["all", "favorites"] as const).map((key) => {
             const active = filter === key;
+            const disabled = key === "favorites" && count === 0;
             return (
               <Pressable
                 key={key}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, disabled }}
+                disabled={disabled}
                 onPress={() => setFilter(key)}
-                style={[styles.chip, active && styles.chipActive]}
+                style={[styles.tab, active && styles.tabActive]}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {key === "all"
                     ? t("filter.all")
-                    : `${t("filter.favorites")} ${count}`}
+                    : count > 0
+                      ? `${t("filter.favorites")} ${count}`
+                      : t("filter.favorites")}
                 </Text>
               </Pressable>
             );
           })}
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.rule} />
+      )}
 
       <FlashList
         data={photos}
@@ -240,7 +265,7 @@ export default function GalleryGridScreen() {
           studio.branded ? null : (
             <View style={styles.madeWith}>
               <Text style={styles.madeWithText}>{t("gallery.madeWith")}</Text>
-              <Wordmark width={64} />
+              <Logo size={16} />
             </View>
           )
         }
@@ -253,17 +278,19 @@ export default function GalleryGridScreen() {
       ) : null}
 
       <View style={styles.bar}>
-        <Text style={styles.counter} numberOfLines={1}>
-          {submitted ? t("gallery.submittedHint") : counter}
-        </Text>
-        <Button
-          label={submitted ? t("download.toggle") : t("gallery.submit")}
-          onPress={() =>
-            router.push(submitted ? "/gallery/download" : "/gallery/submit")
-          }
-          disabled={!submitted && count === 0}
-          style={styles.cta}
-        />
+        <View style={styles.barRow}>
+          <Text style={styles.counter} numberOfLines={2} accessibilityLiveRegion="polite">
+            {submitted ? t("gallery.submittedHint") : counter}
+          </Text>
+          <Button
+            label={submitted ? t("download.toggle") : t("gallery.submit")}
+            onPress={() =>
+              router.push(submitted ? "/gallery/download" : "/gallery/submit")
+            }
+            disabled={!submitted && count === 0}
+          />
+        </View>
+        <ProtectedLine withIcon style={styles.protected} />
       </View>
 
       <GalleryMenu
@@ -300,7 +327,7 @@ const styles = StyleSheet.create({
   appBar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs,
   },
   appBarCenter: { flex: 1, alignItems: "center" },
   iconButton: {
@@ -313,64 +340,77 @@ const styles = StyleSheet.create({
   titleBlockTablet: { paddingHorizontal: spacing.xl },
   titleBlock: {
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
-    gap: 2,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
   },
   title: {
-    fontFamily: fonts.serifSemibold,
+    fontFamily: fonts.serif,
     fontSize: fontSize.xl,
-    lineHeight: 34,
+    lineHeight: 36,
+    letterSpacing: serifTracking(fontSize.xl),
     color: colors.foreground,
   },
   subtitle: {
     fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.subtle,
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
+    fontSize: fontSize.sm,
+    lineHeight: 22,
+    color: colors.muted,
   },
-  filters: {
+  // Pestañas subrayadas sobre una línea de 1px, como en el diseño.
+  tabs: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.lg,
     paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
-  chip: {
-    minHeight: 36,
+  rule: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  // 44 × 44 como mínimo aunque el rótulo sea corto («Todas»).
+  tab: {
+    height: 44,
+    minWidth: 44,
+    alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
   },
-  chipActive: { backgroundColor: colors.primary },
-  chipText: {
+  tabActive: { borderBottomColor: colors.foreground },
+  tabText: {
     fontFamily: fonts.sansSemibold,
     fontSize: fontSize.sm,
     color: colors.muted,
+    fontVariant: ["tabular-nums"],
   },
-  chipTextActive: { color: colors.onPrimary },
+  tabTextActive: { color: colors.foreground },
   // Reserva para la barra fija de abajo: sin esto la última fila queda
   // debajo del contador y del botón.
-  list: { paddingHorizontal: GAP / 2, paddingBottom: spacing.xl * 2 },
+  list: {
+    paddingHorizontal: GAP / 2,
+    paddingTop: spacing.md - GAP / 2,
+    paddingBottom: spacing.xl * 2,
+  },
   empty: {
     fontFamily: fonts.sans,
-    color: colors.subtle,
+    color: colors.muted,
     textAlign: "center",
     marginTop: spacing.xl,
     fontSize: fontSize.sm,
   },
   errorTitle: {
-    fontFamily: fonts.serifSemibold,
+    fontFamily: fonts.serif,
     color: colors.foreground,
-    fontSize: fontSize.lg,
+    fontSize: 28,
+    letterSpacing: serifTracking(28),
   },
   errorBody: {
     fontFamily: fonts.sans,
     color: colors.muted,
     fontSize: fontSize.sm,
     textAlign: "center",
-    lineHeight: 20,
+    lineHeight: 22,
   },
   madeWith: {
     flexDirection: "row",
@@ -378,42 +418,46 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.sm,
     paddingVertical: spacing.lg,
-    opacity: 0.5,
   },
   madeWithText: {
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
-    color: colors.subtle,
+    color: colors.muted,
   },
   notice: {
     position: "absolute",
     left: spacing.md,
     right: spacing.md,
-    bottom: 104,
-    backgroundColor: colors.secondary,
-    borderRadius: radius.md,
+    bottom: 132,
+    backgroundColor: colors.foreground,
+    borderRadius: radius.sm,
     padding: spacing.md,
   },
   noticeText: {
     fontFamily: fonts.sans,
-    color: colors.canvas,
+    color: colors.onPrimary,
     fontSize: fontSize.sm,
+    lineHeight: 20,
   },
   bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
+    paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     backgroundColor: colors.canvas,
   },
+  barRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   counter: {
     flex: 1,
     fontFamily: fonts.sans,
     color: colors.muted,
     fontSize: fontSize.sm,
+    lineHeight: 20,
   },
-  cta: { minWidth: 156 },
+  counterStrong: {
+    fontFamily: fonts.sansSemibold,
+    color: colors.foreground,
+    fontVariant: ["tabular-nums"],
+  },
+  protected: { paddingTop: 12, paddingBottom: spacing.sm },
 });

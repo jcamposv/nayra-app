@@ -49,18 +49,26 @@ grandes en Android, y un único blob con todas crecería sin techo.
 
 Todo sale del proyecto web (`../nayra`), no de valores inventados:
 
+Dirección «Sala blanca»: tinta `#131313` sobre blanco, sin verde, sombras ni
+degradados, radio de 2px. Vino `#7A1F33` solo en el corazón de favoritas; ámbar
+`#F5A524` solo en el punto de estado de 7px y en el logo.
+
 | Pieza | Origen |
 |---|---|
-| Paleta (`src/lib/theme.ts`) | `src/app/globals.css` — crema `#F4EEE4`, verde `#0F3D33`, terracota `#A9472F` |
-| Icono, splash y adaptive icon | el colibrí extraído de `public/logo.svg` |
-| Logotipo en pantalla (`assets/images/wordmark*.png`) | el mismo SVG, en verde para fondo claro y crema para el visor oscuro |
-| Tipografías | Manrope (interfaz) y Newsreader (títulos), las mismas que `src/app/layout.tsx` |
+| Paleta clara y oscura (`src/lib/theme.ts`) | `src/app/globals.css` |
+| Logo en pantalla (`src/components/logo.tsx`) | el colibrí de `src/components/shared/logo.tsx`, en SVG, con «nayra» en Geist 600 como texto |
+| Icono, splash y adaptive icon | todavía los de la marca anterior: cambiarlos exige un build nuevo de tienda |
+| Tipografías | Instrument Serif (títulos), Instrument Sans (texto) y Geist 600 (palabra del logo) |
 
-Las tipografías van **vendorizadas en `assets/fonts/` con el nombre PostScript
-de cada TTF**, y embebidas por el config plugin de `expo-font`. El nombre
-importa: iOS resuelve la familia por el nombre PostScript y Android por el del
-archivo, así que si no coinciden una de las dos plataformas cae al tipo del
-sistema sin dar ningún error. Las licencias OFL están junto a los archivos.
+Las tipografías de la marca se **cargan en tiempo de ejecución** con `useFonts`
+(`src/app/_layout.tsx`), con el splash retenido hasta que están listas. Así el
+cambio viaja por OTA: embeberlas con el config plugin de `expo-font` cambia el
+fingerprint de expo-updates y obliga a un build nuevo. Los archivos de
+`assets/fonts/` se llaman como el nombre PostScript de cada TTF para que, el
+día que se embeban, iOS (que resuelve por PostScript) y Android (que resuelve
+por archivo) encuentren la misma familia. Manrope y Newsreader siguen en el
+plugin solo para no cambiar el binario; la app ya no las usa. Las licencias
+OFL están junto a los archivos.
 
 La galería muestra el logo del estudio cuando tiene `custom_branding`
 (Esencial+) y el de Nayra con "Hecho con Nayra" cuando no — misma regla que la

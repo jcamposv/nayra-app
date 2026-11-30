@@ -4,10 +4,18 @@ import { Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
-import { Wordmark } from "@/components/wordmark";
+import { Logo } from "@/components/logo";
 import { GalleryProvider } from "@/lib/gallery-context";
 import { useCaptureProtection, useProtectionAvailable } from "@/lib/protection";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import {
+  colors,
+  dark,
+  fonts,
+  fontSize,
+  radius,
+  serifTracking,
+  spacing,
+} from "@/lib/theme";
 
 /**
  * Aquí vive la protección, y no en el layout raíz: la pantalla del código no
@@ -50,7 +58,7 @@ export default function GalleryLayout() {
   if (!available) {
     return (
       <SafeAreaView style={styles.unsupported}>
-        <Wordmark width={124} style={styles.unsupportedLogo} />
+        <Logo size={32} style={styles.unsupportedLogo} />
         <Text style={styles.unsupportedTitle}>
           {t("protection.unsupportedTitle")}
         </Text>
@@ -64,7 +72,7 @@ export default function GalleryLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.viewer },
+          contentStyle: { backgroundColor: dark.canvas },
         }}
       >
         <Stack.Screen name="index" />
@@ -87,7 +95,7 @@ export default function GalleryLayout() {
 }
 
 const styles = StyleSheet.create({
-  blank: { flex: 1, backgroundColor: colors.viewer },
+  blank: { flex: 1, backgroundColor: dark.canvas },
   unsupported: {
     flex: 1,
     backgroundColor: colors.canvas,
@@ -97,29 +105,31 @@ const styles = StyleSheet.create({
   },
   unsupportedLogo: { marginBottom: spacing.sm },
   unsupportedTitle: {
-    fontFamily: fonts.serifSemibold,
-    fontSize: fontSize.lg,
+    fontFamily: fonts.serif,
+    fontSize: 28,
+    lineHeight: 32,
+    letterSpacing: serifTracking(28),
     color: colors.foreground,
   },
   unsupportedBody: {
     fontFamily: fonts.sans,
     fontSize: fontSize.sm,
     color: colors.muted,
-    lineHeight: 20,
+    lineHeight: 22,
   },
   toast: {
     position: "absolute",
     left: spacing.md,
     right: spacing.md,
-    bottom: 96,
+    bottom: 132,
     backgroundColor: colors.foreground,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
   },
   toastText: {
     fontFamily: fonts.sans,
-    color: colors.canvas,
+    color: colors.onPrimary,
     fontSize: fontSize.sm,
     textAlign: "center",
   },

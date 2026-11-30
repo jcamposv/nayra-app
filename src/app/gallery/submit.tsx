@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/button";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { colors, fonts, fontSize, radius, serifTracking, spacing } from "@/lib/theme";
 
 export default function SubmitSelectionScreen() {
   const { t, i18n } = useTranslation();
@@ -70,7 +70,9 @@ export default function SubmitSelectionScreen() {
           isTablet && styles.centered,
         ]}
       >
-        <Text style={styles.title}>{t("gallery.confirmTitle")}</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          {t("gallery.confirmTitle")}
+        </Text>
         <Text style={styles.body}>{description}</Text>
         {codes.length > 0 ? (
           <View style={styles.codes}>
@@ -116,21 +118,23 @@ const styles = StyleSheet.create({
   },
   centered: { alignSelf: "center" },
   title: {
-    fontFamily: fonts.serifSemibold,
+    fontFamily: fonts.serif,
     fontSize: fontSize.xl,
+    lineHeight: 36,
+    letterSpacing: serifTracking(fontSize.xl),
     color: colors.foreground,
   },
   body: {
     fontFamily: fonts.sans,
     fontSize: fontSize.md,
     color: colors.muted,
-    lineHeight: 24,
+    lineHeight: 26,
   },
   codes: {
     gap: spacing.xs,
     padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
   },
   codesTitle: {
     fontFamily: fonts.sansSemibold,
@@ -138,15 +142,17 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
   codesList: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.md,
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.sm,
     color: colors.foreground,
     fontVariant: ["tabular-nums"],
+    letterSpacing: 0.9,
     lineHeight: 24,
   },
   codesHint: {
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
+    lineHeight: 18,
     color: colors.muted,
   },
   error: {

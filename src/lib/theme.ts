@@ -1,60 +1,80 @@
 /**
- * Paleta de Nayra, espejo de `src/app/globals.css` en la app web, con una
- * base blanca: en una app cuyo contenido son fotos, el lienzo tiene que
- * desaparecer. El crema de marca queda como acento, no como fondo.
+ * Nayra · «Sala blanca». Espejo de `src/app/globals.css` en la app web:
+ * paredes blancas, la obra enmarcada, cartelas pequeñas. Sin verde, sin
+ * sombras, sin degradados y con radio de 2px.
+ *
+ * Vino: solo el corazón de favoritas. Ámbar: solo el punto de estado de 7px
+ * y el logo; nunca como color de texto.
  */
 export const colors = {
-  /** Lienzo principal. */
+  /** Lienzo. */
   canvas: "#FFFFFF",
-  surface: "#FFFFFF",
-  /** Campos, chips y estados en reposo. */
-  surfaceMuted: "#F6F3EF",
-  /** Crema de marca; se usa en zonas de acento, no de fondo. */
-  cream: "#F4EEE4",
-  border: "#E8DDCE",
-  borderSubtle: "#EDE8E1",
-  foreground: "#211D18",
-  muted: "#6B5E52",
-  /** Texto terciario: cumple 4.5:1 sobre blanco. */
-  subtle: "#8A7D71",
-  primary: "#0F3D33",
-  primaryHover: "#185347",
-  secondary: "#A9472F",
-  destructive: "#A63D32",
-  /** Fondo del visor a pantalla completa: ahí la foto manda de verdad. */
-  viewer: "#141210",
-  onPrimary: "#F4EEE4",
-  scrim: "rgba(33, 29, 24, 0.5)",
+  /** Bandas, paneles y campos. */
+  surface: "#F5F5F4",
+  /** Líneas de 1px. */
+  border: "#E2E2E0",
+  /** Borde de campos: con #E2E2E0 el campo no llega a 3:1 sobre blanco. */
+  input: "#5E5E5C",
+  /** Titulares, cuerpo y botón principal. */
+  foreground: "#131313",
+  /** Texto secundario; es el gris más claro permitido para texto. */
+  muted: "#5E5E5C",
+  primary: "#131313",
+  onPrimary: "#FFFFFF",
+  wine: "#7A1F33",
+  amber: "#F5A524",
+  warning: "#8A5A00",
+  destructive: "#B3261E",
+  scrim: "rgba(15, 15, 15, 0.45)",
 } as const;
 
-export const radius = { sm: 8, md: 12, lg: 20, xl: 28, pill: 999 } as const;
+/** Set oscuro: el visor de fotos y los bloques oscuros. */
+export const dark = {
+  canvas: "#0F0F0F",
+  surface: "#1A1A1A",
+  border: "#2E2E2E",
+  foreground: "#F5F5F3",
+  muted: "#A8A8A5",
+} as const;
+
+/** Radio único de la marca; los círculos (punto, corazón) son la excepción. */
+export const radius = { sm: 2, pill: 999 } as const;
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as const;
 
 /**
- * Tipografías de marca, iguales que en la web: Manrope para interfaz y
- * Newsreader para los títulos. Van embebidas por el config plugin de
- * expo-font, así que existen desde el primer frame — no hay `useFonts` ni
- * parpadeo de texto sin estilar.
+ * Instrument Serif para titulares, Instrument Sans para el texto y Geist
+ * 600 solo para la palabra «nayra» del logo.
  *
- * Los nombres son los PostScript de cada TTF, y los archivos en
- * `assets/fonts/` se llaman igual a propósito: iOS resuelve la familia por
- * el nombre PostScript y Android por el del archivo, así que hacerlos
- * coincidir es lo único que evita que una de las dos plataformas caiga al
- * tipo del sistema sin avisar.
+ * Se cargan en tiempo de ejecución con `useFonts` (ver `app/_layout.tsx`) y
+ * no con el config plugin de expo-font: así el cambio viaja por OTA al
+ * runtime ya publicado. Los nombres coinciden con el PostScript de cada TTF
+ * para que, si más adelante se embeben en el binario, no haya que tocar
+ * nada aquí.
  */
 export const fonts = {
-  sans: "Manrope-Regular",
-  sansSemibold: "Manrope-SemiBold",
-  sansBold: "Manrope-Bold",
-  serif: "Newsreader-Regular",
-  serifSemibold: "Newsreader-SemiBold",
+  serif: "InstrumentSerif-Regular",
+  sans: "InstrumentSans-Regular",
+  sansMedium: "InstrumentSans-Medium",
+  sansSemibold: "InstrumentSans-SemiBold",
+  wordmark: "Geist-SemiBold",
+} as const;
+
+export const FONT_SOURCES = {
+  [fonts.serif]: require("../../assets/fonts/InstrumentSerif-Regular.ttf"),
+  [fonts.sans]: require("../../assets/fonts/InstrumentSans-Regular.ttf"),
+  [fonts.sansMedium]: require("../../assets/fonts/InstrumentSans-Medium.ttf"),
+  [fonts.sansSemibold]: require("../../assets/fonts/InstrumentSans-SemiBold.ttf"),
+  [fonts.wordmark]: require("../../assets/fonts/Geist-SemiBold.ttf"),
 } as const;
 
 export const fontSize = {
-  xs: 12,
-  sm: 14,
-  md: 16,
+  xs: 13,
+  sm: 15,
+  md: 17,
   lg: 20,
-  xl: 28,
+  xl: 32,
 } as const;
+
+/** Titulares de serif: -0.01em del diseño, en puntos. */
+export const serifTracking = (size: number) => -0.01 * size;

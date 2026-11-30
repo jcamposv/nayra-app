@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { colors, fonts, radius, spacing } from "@/lib/theme";
 
 type Props = {
   label: string;
@@ -45,7 +45,7 @@ export const Button = memo(function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.primary} />
+        <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.foreground} />
       ) : (
         <Text style={isPrimary ? styles.primaryLabel : styles.ghostLabel}>
           {label}
@@ -61,21 +61,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
   },
   primary: { backgroundColor: colors.primary },
-  ghost: { backgroundColor: "transparent" },
+  // Secundario: línea de 1px y texto en tinta, sin relleno.
+  ghost: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   // Solo opacity: se compone en la GPU y no dispara layout.
-  pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.45 },
+  pressed: { opacity: 0.75 },
+  disabled: { opacity: 0.4 },
   primaryLabel: {
     fontFamily: fonts.sansSemibold,
     color: colors.onPrimary,
-    fontSize: fontSize.md,
+    fontSize: 16,
   },
   ghostLabel: {
     fontFamily: fonts.sansSemibold,
-    color: colors.primary,
-    fontSize: fontSize.md,
+    color: colors.foreground,
+    fontSize: 16,
   },
 });

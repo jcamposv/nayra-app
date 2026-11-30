@@ -10,10 +10,10 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Images, Plus, Trash2 } from "lucide-react-native";
+import { ChevronRight, Plus, Trash2 } from "lucide-react-native";
 
 import { Button } from "@/components/button";
-import { Wordmark } from "@/components/wordmark";
+import { Logo } from "@/components/logo";
 import {
   listSessions,
   removeSession,
@@ -21,7 +21,7 @@ import {
   type StoredSession,
 } from "@/lib/session";
 import { useLayout } from "@/lib/layout";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 
 /**
  * Las galerías guardadas en este dispositivo. Un cliente puede tener la de
@@ -84,8 +84,10 @@ export default function GalleriesScreen() {
           isTablet && styles.centered,
         ]}
       >
-        <Wordmark width={112} style={styles.logo} />
-        <Text style={styles.title}>{t("galleries.title")}</Text>
+        <Logo size={32} style={styles.logo} />
+        <Text style={styles.title} accessibilityRole="header">
+          {t("galleries.title")}
+        </Text>
         <Text style={styles.subtitle}>{t("galleries.subtitle")}</Text>
 
         <View style={styles.list}>
@@ -100,9 +102,6 @@ export default function GalleriesScreen() {
                   pressed && styles.cardPressed,
                 ]}
               >
-                <View style={styles.thumb}>
-                  <Images size={20} color={colors.primary} strokeWidth={1.75} />
-                </View>
                 <View style={styles.cardText}>
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {session.galleryTitle}
@@ -112,9 +111,9 @@ export default function GalleriesScreen() {
                   </Text>
                 </View>
                 <ChevronRight
-                  size={20}
-                  color={colors.subtle}
-                  strokeWidth={1.75}
+                  size={24}
+                  color={colors.foreground}
+                  strokeWidth={1.25}
                 />
               </Pressable>
 
@@ -128,7 +127,7 @@ export default function GalleriesScreen() {
                   pressed && styles.cardPressed,
                 ]}
               >
-                <Trash2 size={18} color={colors.subtle} strokeWidth={1.75} />
+                <Trash2 size={20} color={colors.muted} strokeWidth={1.25} />
               </Pressable>
             </View>
           ))}
@@ -142,7 +141,7 @@ export default function GalleriesScreen() {
           onPress={() => router.push("/access")}
         />
         <View style={styles.plus} pointerEvents="none">
-          <Plus size={18} color={colors.primary} strokeWidth={2} />
+          <Plus size={20} color={colors.foreground} strokeWidth={1.25} />
         </View>
       </View>
     </SafeAreaView>
@@ -151,43 +150,44 @@ export default function GalleriesScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
-  content: { padding: spacing.lg, gap: spacing.xs, width: "100%" },
+  content: { padding: spacing.lg, gap: spacing.sm, width: "100%" },
   centered: { alignSelf: "center" },
   logo: { marginBottom: spacing.md },
   title: {
-    fontFamily: fonts.serifSemibold,
+    fontFamily: fonts.serif,
     fontSize: fontSize.xl,
+    lineHeight: 36,
+    letterSpacing: serifTracking(fontSize.xl),
     color: colors.foreground,
   },
   subtitle: {
     fontFamily: fonts.sans,
     fontSize: fontSize.sm,
+    lineHeight: 22,
     color: colors.muted,
   },
-  list: { marginTop: spacing.lg, gap: spacing.sm },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  // Cartela: línea de tinta arriba y filas separadas por líneas de 1px.
+  list: {
+    marginTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.foreground,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
   card: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
     minHeight: 72,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.surface,
   },
   // Solo color de fondo: no mueve los límites de la fila al pulsar.
-  cardPressed: { backgroundColor: colors.surfaceMuted },
-  thumb: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    backgroundColor: colors.cream,
-  },
+  cardPressed: { backgroundColor: colors.surface },
   cardText: { flex: 1, gap: 2 },
   cardTitle: {
     fontFamily: fonts.sansSemibold,
@@ -197,25 +197,24 @@ const styles = StyleSheet.create({
   cardStudio: {
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
-    color: colors.subtle,
+    color: colors.muted,
   },
   remove: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.md,
   },
   footer: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     paddingTop: spacing.sm,
   },
   plus: {
     position: "absolute",
     left: spacing.lg + spacing.md,
-    top: spacing.sm + 17,
+    top: spacing.sm + 16,
   },
 });
