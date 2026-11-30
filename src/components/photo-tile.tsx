@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
 import { Heart } from "lucide-react-native";
 
-import { colors, fonts, fontSize, radius } from "@/lib/theme";
+import { colors, fonts, radius } from "@/lib/theme";
 
 type Props = {
   id: string;
@@ -110,19 +110,19 @@ export const PhotoTile = memo(function PhotoTile({
           accessibilityLabel={t(selected ? "gallery.unselect" : "gallery.select")}
           accessibilityState={{ selected }}
           onPress={toggle}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.heart,
-            selected && styles.heartSelected,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.heart, pressed && styles.pressed]}
         >
-          <Heart
-            size={16}
-            strokeWidth={2.25}
-            color={selected ? colors.canvas : colors.foreground}
-            fill={selected ? colors.canvas : "transparent"}
-          />
+          {/* Marcada: disco blanco con el corazón en vino. Sin marcar:
+              velo oscuro con el contorno en blanco, legible sobre cualquier
+              foto. */}
+          <View style={[styles.heartDisc, selected && styles.heartDiscSelected]}>
+            <Heart
+              size={20}
+              strokeWidth={selected ? 1.25 : 1.5}
+              color={selected ? colors.wine : colors.onPrimary}
+              fill={selected ? colors.wine : "transparent"}
+            />
+          </View>
         </Pressable>
       )}
     </View>
@@ -130,22 +130,28 @@ export const PhotoTile = memo(function PhotoTile({
 });
 
 const styles = StyleSheet.create({
-  press: { flex: 1, borderRadius: radius.md, overflow: "hidden" },
-  pressed: { opacity: 0.82 },
-  image: { flex: 1, backgroundColor: colors.surfaceMuted },
+  press: { flex: 1, overflow: "hidden" },
+  pressed: { opacity: 0.8 },
+  image: { flex: 1, backgroundColor: colors.surface },
+  // 44 de área táctil con un disco visible de 36.
   heart: {
     position: "absolute",
-    right: 8,
-    bottom: 8,
-    // 32 visibles + hitSlop 8 = 48 de área táctil, por encima del mínimo.
-    width: 32,
-    height: 32,
+    right: 4,
+    bottom: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heartDisc: {
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
+    backgroundColor: colors.scrim,
   },
-  heartSelected: { backgroundColor: colors.secondary },
+  heartDiscSelected: { backgroundColor: colors.canvas },
   // Esquina opuesta al corazón y pequeña: identifica sin tapar la foto.
   code: {
     position: "absolute",
@@ -154,13 +160,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.sm,
-    backgroundColor: "rgba(20, 18, 16, 0.6)",
+    backgroundColor: "rgba(15, 15, 15, 0.6)",
   },
   codeText: {
     fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.xs,
-    color: colors.canvas,
+    fontSize: 12,
+    color: colors.onPrimary,
     fontVariant: ["tabular-nums"],
-    letterSpacing: 0.4,
+    letterSpacing: 0.7,
   },
 });

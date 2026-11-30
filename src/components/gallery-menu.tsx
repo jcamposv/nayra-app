@@ -9,9 +9,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { Download, Images, LogOut, ShieldCheck, X } from "lucide-react-native";
+import { Download, Images, LogOut, X } from "lucide-react-native";
 
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { ProtectedLine } from "@/components/protected-line";
+import { colors, fonts, fontSize, radius, serifTracking, spacing } from "@/lib/theme";
 
 type Props = {
   visible: boolean;
@@ -39,7 +40,7 @@ function Item({ icon: Icon, label, hint, tint, onPress }: ItemProps) {
       onPress={onPress}
       style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
     >
-      <Icon size={22} color={color} strokeWidth={1.75} />
+      <Icon size={24} color={color} strokeWidth={1.25} />
       <View style={styles.itemText}>
         <Text style={[styles.itemLabel, { color }]}>{label}</Text>
         {hint ? <Text style={styles.itemHint}>{hint}</Text> : null}
@@ -88,7 +89,7 @@ export const GalleryMenu = memo(function GalleryMenu({
             hitSlop={12}
             style={styles.close}
           >
-            <X size={20} color={colors.muted} strokeWidth={2} />
+            <X size={24} color={colors.foreground} strokeWidth={1.25} />
           </Pressable>
         </View>
 
@@ -107,10 +108,11 @@ export const GalleryMenu = memo(function GalleryMenu({
           onPress={onExit}
         />
 
-        <View style={styles.note}>
-          <ShieldCheck size={18} color={colors.primary} strokeWidth={1.75} />
-          <Text style={styles.noteText}>{t("menu.protection")}</Text>
-        </View>
+        <ProtectedLine
+          text={t("protection.notice")}
+          align="start"
+          style={styles.note}
+        />
       </View>
     </Modal>
   );
@@ -120,28 +122,31 @@ const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.canvas,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sm,
+    borderTopRightRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
   grabber: {
     alignSelf: "center",
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.border,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: spacing.xs,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.foreground,
   },
   title: {
-    fontFamily: fonts.serifSemibold,
-    fontSize: fontSize.lg,
+    fontFamily: fonts.serif,
+    fontSize: 28,
+    letterSpacing: serifTracking(28),
     color: colors.foreground,
   },
   close: {
@@ -150,36 +155,25 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     justifyContent: "center",
   },
+  // Filas separadas por líneas de 1px, sin cajas.
   item: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    minHeight: 56,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
+    minHeight: 60,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   // Solo color de fondo: no mueve los límites del elemento al pulsar.
-  itemPressed: { backgroundColor: colors.surfaceMuted },
+  itemPressed: { backgroundColor: colors.surface },
   itemText: { flex: 1, gap: 2 },
-  itemLabel: { fontFamily: fonts.sansSemibold, fontSize: fontSize.md },
+  itemLabel: { fontFamily: fonts.sansSemibold, fontSize: fontSize.sm },
   itemHint: {
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
-    color: colors.subtle,
-  },
-  note: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.cream,
-  },
-  noteText: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.muted,
     lineHeight: 18,
+    color: colors.muted,
   },
+  note: { paddingTop: spacing.md },
 });

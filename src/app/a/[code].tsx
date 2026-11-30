@@ -49,7 +49,7 @@ export default function DeepLinkScreen() {
 
   return (
     <View style={styles.root}>
-      <ActivityIndicator color={colors.primary} />
+      <ActivityIndicator color={colors.foreground} />
     </View>
   );
 }

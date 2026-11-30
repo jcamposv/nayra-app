@@ -17,14 +17,17 @@ import { Heart, X } from "lucide-react-native";
 
 import { fetchPreview, type PhotoMeta } from "@/api/client";
 import { useGallery } from "@/lib/gallery-context";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { ProtectedLine } from "@/components/protected-line";
+import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 60 } as const;
 
 export default function PhotoViewerScreen() {
   const { t } = useTranslation();
   const { photoId } = useLocalSearchParams<{ photoId: string }>();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
+  // Alto del área de la foto, entre la barra de arriba y los controles.
+  const [stageHeight, setStageHeight] = useState(0);
   const insets = useSafeAreaInsets();
   const { manifest, session, selected, toggle } = useGallery();
 
@@ -86,7 +89,7 @@ export default function PhotoViewerScreen() {
 
   const renderItem = useCallback(
     ({ item }: { item: PhotoMeta }) => (
-      <View style={{ width, height }}>
+      <View style={{ width, height: stageHeight }}>
         <Image
           source={
             previews[item.id]
@@ -102,11 +105,11 @@ export default function PhotoViewerScreen() {
           style={styles.photo}
         />
         {!previews[item.id] ? (
-          <ActivityIndicator style={styles.spinner} color={colors.canvas} />
+          <ActivityIndicator style={styles.spinner} color={dark.foreground} />
         ) : null}
       </View>
     ),
-    [previews, width, height],
+    [previews, width, stageHeight],
   );
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
@@ -135,60 +138,71 @@ export default function PhotoViewerScreen() {
   const locked = manifest?.gallery.selectionSubmittedAt != null;
 
   return (
-    <View style={styles.root}>
+    <View
+      style={[
+        styles.root,
+        { paddingTop: insets.top, paddingBottom: insets.bottom + spacing.sm },
+      ]}
+    >
       <StatusBar style="light" />
 
-      {/* La foto va a sangre y los controles flotan encima: es el patrón de
-          cualquier visor, y deja que la imagen ocupe todo lo que puede. */}
-      <FlashList
-        data={photos}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        initialScrollIndex={initialIndex}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={VIEWABILITY}
-      />
-
-      <View
-        style={[styles.top, { paddingTop: insets.top + spacing.xs }]}
-        pointerEvents="box-none"
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("gallery.close")}
-          onPress={() => router.back()}
-          hitSlop={10}
-          style={({ pressed }) => [styles.round, pressed && styles.pressed]}
-        >
-          <X size={20} color={colors.canvas} strokeWidth={2} />
-        </Pressable>
-
-        <View style={styles.pills}>
+      <View style={styles.top}>
+        <View style={styles.side}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("gallery.close")}
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <X size={24} color={dark.foreground} strokeWidth={1.25} />
+          </Pressable>
+        </View>
+        <Text style={styles.counter}>
+          {t("gallery.counter", { current: index + 1, total: photos.length })}
+        </Text>
+        <View style={[styles.side, styles.sideEnd]}>
           {current?.code ? (
-            <View
-              style={styles.counterPill}
-              accessible
+            <Text
+              style={styles.code}
               accessibilityLabel={t("gallery.photoCode", { code: current.code })}
             >
-              <Text style={[styles.counter, styles.code]}>{current.code}</Text>
-            </View>
-          ) : null}
-          <View style={styles.counterPill}>
-            <Text style={styles.counter}>
-              {t("gallery.counter", { current: index + 1, total: photos.length })}
+              {current.code}
             </Text>
-          </View>
+          ) : null}
         </View>
       </View>
 
-      {current && !locked ? (
-        <View
-          style={[styles.bottom, { paddingBottom: insets.bottom + spacing.md }]}
-          pointerEvents="box-none"
-        >
+      {/* La foto ocupa todo el hueco entre la barra y los controles; nada
+          flota encima de ella. */}
+      <View
+        style={styles.stage}
+        onLayout={(event) => setStageHeight(event.nativeEvent.layout.height)}
+      >
+        {stageHeight > 0 ? (
+          <FlashList
+            data={photos}
+            renderItem={renderItem}
+            keyExtractor={keyExtractor}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            initialScrollIndex={initialIndex}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={VIEWABILITY}
+          />
+        ) : null}
+
+        {/* Fuera del bloque del corazón: si la selección quedó sellada el
+            corazón desaparece, pero el aviso tiene que seguir viéndose. */}
+        {notice ? (
+          <View style={styles.notice} accessibilityRole="alert" pointerEvents="none">
+            <Text style={styles.noticeText}>{notice}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.bottom}>
+        {current && !locked ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(
@@ -196,113 +210,105 @@ export default function PhotoViewerScreen() {
             )}
             accessibilityState={{ selected: isSelected }}
             onPress={() => void onToggle(current.id)}
-            style={({ pressed }) => [
-              styles.heartButton,
-              isSelected && styles.heartButtonSelected,
-              pressed && styles.pressed,
-            ]}
+            style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}
           >
-            <Heart
-              size={18}
-              strokeWidth={2.25}
-              color={colors.canvas}
-              fill={isSelected ? colors.canvas : "transparent"}
-            />
+            <View style={[styles.heartDisc, isSelected && styles.heartDiscSelected]}>
+              <Heart
+                size={16}
+                strokeWidth={1.5}
+                color={isSelected ? colors.wine : dark.foreground}
+                fill={isSelected ? colors.wine : "transparent"}
+              />
+            </View>
             <Text style={styles.heartLabel}>
               {t(isSelected ? "gallery.unselect" : "gallery.select")}
             </Text>
           </Pressable>
-        </View>
-      ) : null}
-
-      {/* Fuera del bloque del corazón: si la selección quedó sellada el
-          corazón desaparece, pero el aviso tiene que seguir viéndose. */}
-      {notice ? (
-        <View
-          style={[styles.notice, { bottom: insets.bottom + spacing.md + 64 }]}
-          accessibilityRole="alert"
-          pointerEvents="none"
-        >
-          <Text style={styles.noticeText}>{notice}</Text>
-        </View>
-      ) : null}
+        ) : null}
+        <ProtectedLine text={t("protection.notice")} tone="dark" />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.viewer },
+  root: { flex: 1, backgroundColor: dark.canvas },
   photo: { flex: 1 },
   spinner: { position: "absolute", top: "50%", alignSelf: "center" },
   pressed: { opacity: 0.7 },
   top: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.xs,
   },
-  // Fondo propio en los controles: sobre una foto clara, texto blanco solo
-  // no llega al contraste mínimo.
-  round: {
-    width: 40,
-    height: 40,
+  // Lados iguales: el contador queda centrado aunque haya código.
+  side: { flex: 1, flexDirection: "row" },
+  sideEnd: { justifyContent: "flex-end", paddingRight: spacing.md - spacing.xs },
+  iconButton: {
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(20, 18, 16, 0.55)",
-  },
-  pills: { flexDirection: "row", gap: spacing.sm },
-  counterPill: {
-    height: 30,
-    justifyContent: "center",
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(20, 18, 16, 0.55)",
   },
   counter: {
-    fontFamily: fonts.sans,
-    color: colors.canvas,
-    fontSize: fontSize.xs,
+    fontFamily: fonts.sansSemibold,
+    color: dark.foreground,
+    fontSize: fontSize.sm,
+    fontVariant: ["tabular-nums"],
   },
-  code: { fontFamily: fonts.sansSemibold, fontVariant: ["tabular-nums"] },
+  code: {
+    fontFamily: fonts.sansSemibold,
+    color: dark.muted,
+    fontSize: fontSize.xs,
+    letterSpacing: 0.8,
+    fontVariant: ["tabular-nums"],
+  },
+  stage: { flex: 1, backgroundColor: dark.canvas },
   bottom: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
   },
   heartButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(20, 18, 16, 0.65)",
+    justifyContent: "center",
+    gap: 12,
+    height: 52,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: dark.border,
+    backgroundColor: dark.surface,
   },
-  heartButtonSelected: { backgroundColor: colors.secondary },
+  heartDisc: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.pill,
+  },
+  heartDiscSelected: { backgroundColor: colors.canvas },
+  heartLabel: {
+    fontFamily: fonts.sansSemibold,
+    color: dark.foreground,
+    fontSize: 16,
+  },
   notice: {
     position: "absolute",
     left: spacing.md,
     right: spacing.md,
+    bottom: spacing.md,
     padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.secondary,
+    borderRadius: radius.sm,
+    backgroundColor: dark.surface,
+    borderWidth: 1,
+    borderColor: dark.border,
   },
   noticeText: {
     fontFamily: fonts.sans,
-    color: colors.canvas,
+    color: dark.foreground,
     fontSize: fontSize.sm,
+    lineHeight: 20,
     textAlign: "center",
-  },
-  heartLabel: {
-    fontFamily: fonts.sansSemibold,
-    color: colors.canvas,
-    fontSize: fontSize.sm,
   },
 });

@@ -12,7 +12,7 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { Download, KeyRound, ShieldCheck, X } from "lucide-react-native";
+import { Download, X } from "lucide-react-native";
 
 import {
   ApiError,
@@ -22,9 +22,17 @@ import {
   type DownloadItem,
 } from "@/api/client";
 import { Button } from "@/components/button";
+import { ProtectedLine } from "@/components/protected-line";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
-import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import {
+  colors,
+  fonts,
+  fontSize,
+  radius,
+  serifTracking,
+  spacing,
+} from "@/lib/theme";
 
 const ERRORS: Record<string, string> = {
   invalid_code: "download.errors.invalid",
@@ -122,10 +130,9 @@ export default function DownloadScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("download.close")}
           onPress={() => router.back()}
-          hitSlop={8}
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
-          <X size={22} color={colors.foreground} strokeWidth={1.75} />
+          <X size={24} color={colors.foreground} strokeWidth={1.25} />
         </Pressable>
       </View>
 
@@ -140,38 +147,36 @@ export default function DownloadScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.hero}>
-          {cover ? (
-            <Image
-              source={{ uri: cover, cacheKey: "gallery-cover" }}
-              contentFit="cover"
-              transition={220}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              style={styles.heroImage}
-            />
-          ) : (
-            <View style={styles.heroFallback}>
-              <Download size={28} color={colors.primary} strokeWidth={1.5} />
-            </View>
-          )}
-        </View>
+        {/* La portada de la sesión dice de qué son las fotos; sin portada
+            no se pone nada en su lugar. */}
+        {cover && !ready ? (
+          <Image
+            source={{ uri: cover, cacheKey: "gallery-cover" }}
+            contentFit="cover"
+            transition={220}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+            style={styles.cover}
+          />
+        ) : null}
 
-        <Text style={styles.title}>
-          {ready ? t("download.ready") : t("download.title")}
-        </Text>
-        <Text style={styles.hint}>
-          {ready ? t("download.readyHint") : t("download.hint")}
-        </Text>
+        <View style={styles.heading}>
+          <Text style={styles.title} accessibilityRole="header">
+            {ready ? t("download.ready") : t("download.title")}
+          </Text>
+          <Text style={styles.hint}>
+            {ready ? t("download.readyHint") : t("download.hint")}
+          </Text>
+        </View>
 
         {ready ? (
           <>
-            {zipUrl ? (
-              <Button
-                label={t("download.zipAll", { count: items.length })}
-                onPress={() => void open(zipUrl)}
-              />
-            ) : null}
+            <View style={styles.field}>
+              <Text style={styles.label}>{t("download.label")}</Text>
+              <Text style={[styles.input, styles.inputReadOnly]} selectable>
+                {code}
+              </Text>
+            </View>
 
             <View style={styles.list}>
               {items.map((item, i) => (
@@ -182,49 +187,57 @@ export default function DownloadScreen() {
                   onPress={() => void open(item.url)}
                   style={({ pressed }) => [
                     styles.item,
-                    pressed && styles.itemPressed,
+                    pressed && styles.pressed,
                   ]}
                 >
                   <Text style={styles.itemLabel}>
                     {t("download.photo", { number: i + 1 })}
                   </Text>
-                  <Download size={18} color={colors.primary} strokeWidth={1.75} />
+                  <Download size={24} color={colors.foreground} strokeWidth={1.25} />
                 </Pressable>
               ))}
             </View>
 
-            <View style={styles.note}>
-              <ShieldCheck size={18} color={colors.primary} strokeWidth={1.75} />
-              <Text style={styles.noteText}>{t("protection.downloadHint")}</Text>
+            {error ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+
+            <View style={styles.footer}>
+              {zipUrl ? (
+                <Button
+                  label={t("download.zipAll", { count: items.length })}
+                  onPress={() => void open(zipUrl)}
+                />
+              ) : null}
+              <ProtectedLine
+                text={t("protection.downloadHint")}
+                align="start"
+              />
             </View>
           </>
         ) : (
           <>
             <View style={styles.field}>
-              <Text style={styles.label}>{t("download.label")}</Text>
-              <View
-                style={[styles.inputWrap, error ? styles.inputWrapError : null]}
-              >
-                <KeyRound
-                  size={20}
-                  color={error ? colors.destructive : colors.subtle}
-                  strokeWidth={1.75}
-                />
-                <TextInput
-                  value={code}
-                  onChangeText={(value) => {
-                    setCode(value.toUpperCase());
-                    setError(null);
-                  }}
-                  placeholder={t("download.placeholder")}
-                  placeholderTextColor={colors.subtle}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  maxLength={20}
-                  style={styles.input}
-                  accessibilityLabel={t("download.label")}
-                />
-              </View>
+              <Text style={styles.label} nativeID="download-code-label">
+                {t("download.label")}
+              </Text>
+              <TextInput
+                value={code}
+                onChangeText={(value) => {
+                  setCode(value.toUpperCase());
+                  setError(null);
+                }}
+                placeholder={t("download.placeholder")}
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={20}
+                style={[styles.input, error ? styles.inputError : null]}
+                accessibilityLabelledBy="download-code-label"
+                accessibilityLabel={t("download.label")}
+              />
               {error ? (
                 <Text style={styles.error} accessibilityRole="alert">
                   {error}
@@ -248,7 +261,7 @@ export default function DownloadScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   pressed: { opacity: 0.6 },
-  bar: { paddingHorizontal: spacing.sm, width: "100%" },
+  bar: { paddingHorizontal: spacing.xs, width: "100%" },
   iconButton: {
     width: 44,
     height: 44,
@@ -256,99 +269,78 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   content: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    gap: spacing.md,
+    flexGrow: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    gap: spacing.lg,
     width: "100%",
   },
   centered: { alignSelf: "center" },
-  centeredFill: {
-    alignSelf: "center",
-    flexGrow: 1,
-    justifyContent: "center",
-  },
-  hero: {
-    height: 168,
-    borderRadius: radius.lg,
-    overflow: "hidden",
-    backgroundColor: colors.cream,
-    marginBottom: spacing.xs,
-  },
-  heroImage: { flex: 1 },
-  heroFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
+  centeredFill: { alignSelf: "center", justifyContent: "center" },
+  cover: { height: 168, backgroundColor: colors.surface },
+  heading: { gap: spacing.sm },
   title: {
-    fontFamily: fonts.serifSemibold,
-    fontSize: fontSize.lg,
+    fontFamily: fonts.serif,
+    fontSize: fontSize.xl,
+    lineHeight: 36,
+    letterSpacing: serifTracking(fontSize.xl),
     color: colors.foreground,
   },
   hint: {
     fontFamily: fonts.sans,
     fontSize: fontSize.sm,
+    lineHeight: 22,
     color: colors.muted,
-    lineHeight: 21,
   },
-  field: { gap: spacing.xs },
+  field: { gap: spacing.sm },
   label: {
     fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.xs,
+    fontSize: fontSize.sm,
+    lineHeight: 20,
     color: colors.foreground,
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
   },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    height: 58,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
-  },
-  inputWrapError: { borderColor: colors.destructive },
   input: {
-    flex: 1,
+    height: 56,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.input,
+    backgroundColor: colors.surface,
     fontFamily: fonts.sansSemibold,
     fontSize: fontSize.md,
-    letterSpacing: 2,
+    letterSpacing: 1,
     color: colors.foreground,
+    fontVariant: ["tabular-nums"],
   },
+  // Ya canjeado: el código se muestra, no se edita.
+  inputReadOnly: {
+    lineHeight: 54,
+    borderColor: colors.border,
+    overflow: "hidden",
+  },
+  inputError: { borderColor: colors.destructive },
   error: {
     fontFamily: fonts.sans,
     fontSize: fontSize.sm,
+    lineHeight: 22,
     color: colors.destructive,
   },
-  list: { gap: spacing.xs },
+  // Cartelas: una línea de 1px debajo de cada foto, sin cajas.
+  list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   item: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     minHeight: 52,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
-  itemPressed: { backgroundColor: colors.surfaceMuted },
   itemLabel: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.md,
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.sm,
     color: colors.foreground,
+    fontVariant: ["tabular-nums"],
   },
-  note: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.cream,
-  },
-  noteText: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.muted,
-    lineHeight: 18,
-  },
+  footer: { marginTop: "auto", gap: 12 },
 });

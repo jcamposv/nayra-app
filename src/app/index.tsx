@@ -31,7 +31,7 @@ export default function BootScreen() {
 
   return (
     <View style={styles.root}>
-      <ActivityIndicator color={colors.primary} />
+      <ActivityIndicator color={colors.foreground} />
     </View>
   );
 }
