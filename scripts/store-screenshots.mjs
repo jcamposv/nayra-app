@@ -20,19 +20,22 @@ const ROOT = process.cwd();
 const RAW = path.join(ROOT, "store/raw");
 const RAW_IPAD = path.join(ROOT, "store/raw-ipad");
 
+/** «Sala blanca»: los mismos tokens que `src/lib/theme.ts`. */
 const COLORS = {
-  cream: "#F4EEE4",
-  green: "#0F3D33",
-  ink: "#211D18",
-  muted: "#6B5E52",
+  surface: "#F5F5F4",
+  ink: "#131313",
+  muted: "#5E5E5C",
+  darkCanvas: "#0F0F0F",
+  darkInk: "#F5F5F3",
+  darkMuted: "#A8A8A5",
 };
 
 /** Cada captura con su titular. El orden es el de la ficha. */
 const SHOTS = [
   { file: "01-acceso.png", title: "Tus fotos,\nen un solo toque", body: "Abre tu galería con el código que te dio tu fotógrafo.", theme: "light" },
   { file: "02-galeria.png", title: "Elige tus\nfavoritas", body: "Marca las que quieres y envíaselas a tu fotógrafo.", theme: "light" },
-  { file: "03-visor.png", title: "Capturas\nbloqueadas", body: "Las fotos no se pueden capturar mientras las miras.", theme: "dark" },
-  { file: "04-descarga.png", title: "Descarga\ntus fotos", body: "Cuando tu fotógrafo las libere, en alta y sin marca.", theme: "light" },
+  { file: "03-visor.png", title: "Capturas\nbloqueadas", body: "La app bloquea las capturas y la grabación de pantalla.", theme: "dark" },
+  { file: "04-descarga.png", title: "Descarga\ntus fotos", body: "Tus originales sin marca de agua, con tu código de descarga.", theme: "light" },
 ];
 
 const TARGETS = [
@@ -81,12 +84,14 @@ async function ensureFonts() {
   process.env.FONTCONFIG_PATH = dir;
 }
 
+const SANS = "Instrument Sans, Helvetica Neue, Arial, sans-serif";
+
 const escape = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function captionSvg({ width, height, title, body, theme, titleSize, bodySize }) {
-  const fg = theme === "dark" ? COLORS.cream : COLORS.ink;
-  const sub = theme === "dark" ? "#B9AC9F" : COLORS.muted;
+  const fg = theme === "dark" ? COLORS.darkInk : COLORS.ink;
+  const sub = theme === "dark" ? COLORS.darkMuted : COLORS.muted;
   const lines = title.split("\n");
   // La `y` de un <text> es la LÍNEA BASE, así que la parte alta de las letras
   // queda por encima. Sin este mínimo, con titulares grandes el primer
@@ -98,17 +103,15 @@ function captionSvg({ width, height, title, body, theme, titleSize, bodySize }) 
   ${lines
     .map(
       (line, i) =>
-        // Manrope Bold y no Newsreader: librsvg en macOS no resuelve las
-        // fuentes del repo por fontconfig (Manrope funciona solo porque
-        // además está instalada en el sistema). En una ficha de tienda un
-        // titular en sans pesada se lee mejor de todas formas, y sigue
-        // siendo tipografía de marca. La familia va en cada <text>: heredada
-        // desde un <g>, librsvg la ignora.
-        `<text x="${width / 2}" y="${top + i * titleSize * 1.12}" text-anchor="middle" font-family="Manrope" font-weight="700" font-size="${titleSize}" fill="${fg}">${escape(line)}</text>`,
+        // Instrument Sans 600 con respaldo del sistema: librsvg en macOS no
+        // siempre resuelve las fuentes del repo por fontconfig, y un titular
+        // en sans con peso se lee mejor en una ficha de tienda. La familia va
+        // en cada <text>: heredada desde un <g>, librsvg la ignora.
+        `<text x="${width / 2}" y="${top + i * titleSize * 1.12}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="${titleSize}" fill="${fg}">${escape(line)}</text>`,
     )
     .join("\n  ")}
   <text x="${width / 2}" y="${top + lines.length * titleSize * 1.12 + bodySize * 0.6}"
-        text-anchor="middle" font-family="Manrope" font-size="${bodySize}" fill="${sub}">${escape(body)}</text>
+        text-anchor="middle" font-family="${SANS}" font-size="${bodySize}" fill="${sub}">${escape(body)}</text>
 </svg>`);
 }
 
@@ -151,7 +154,7 @@ async function main() {
         Math.round(58 * scale),
       );
 
-      const background = shot.theme === "dark" ? COLORS.green : COLORS.cream;
+      const background = shot.theme === "dark" ? COLORS.darkCanvas : COLORS.surface;
       const out = path.join(
         ROOT,
         "store",
@@ -212,22 +215,32 @@ async function brandAssets() {
 
   await sharp(icon).resize(512, 512).png().toFile(path.join(out, "icon-512.png"));
 
-  const mark = await sharp(path.join(ROOT, "assets/images/wordmark-light.png"))
-    .resize({ width: 420 })
-    .png()
-    .toBuffer();
-  const { height: markHeight } = await sharp(mark).metadata();
+  // Logo en negativo, como en la app: ícono claro con el colibrí oscuro y
+  // «nayra» en Geist 600. El trazo se lee del componente para no duplicarlo.
+  const logoSource = await readFile(path.join(ROOT, "src/components/logo.tsx"), "utf8");
+  const bird = logoSource.match(/"(M 60\.60[^"]+)"/)?.[1];
+  if (!bird) throw new Error("No se encontró el trazo del colibrí en logo.tsx");
+  const mark = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="140">
+      <g transform="translate(332,10) scale(${120 / 340})">
+        <rect width="340" height="340" rx="68" fill="${COLORS.darkInk}"/>
+        <g transform="translate(40,52)"><path d="${bird}" fill="${COLORS.darkCanvas}"/></g>
+        <circle cx="286" cy="58" r="16" fill="#F5A524"/>
+      </g>
+      <text x="476" y="102" font-family="Geist, Helvetica Neue, Arial, sans-serif" font-weight="600" font-size="84" letter-spacing="-3.8" fill="${COLORS.darkInk}">nayra</text>
+    </svg>`,
+  );
   const claim = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="60">
-      <text x="512" y="42" text-anchor="middle" font-family="Manrope" font-size="30" fill="#B9AC9F">Galerías protegidas para clientes de fotógrafos</text>
+      <text x="512" y="42" text-anchor="middle" font-family="${SANS}" font-size="30" fill="${COLORS.darkMuted}">Galerías privadas para clientes de fotógrafos</text>
     </svg>`,
   );
 
   await sharp({
-    create: { width: 1024, height: 500, channels: 4, background: COLORS.green },
+    create: { width: 1024, height: 500, channels: 4, background: COLORS.darkCanvas },
   })
     .composite([
-      { input: mark, top: Math.round(190 - markHeight / 2), left: 302 },
+      { input: mark, top: 130, left: 0 },
       { input: claim, top: 300, left: 0 },
     ])
     .png()

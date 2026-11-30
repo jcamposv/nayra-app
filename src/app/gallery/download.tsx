@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -20,6 +20,7 @@ import {
   redeemDownloadCode,
   refreshDownloads,
   type DownloadItem,
+  type Downloads,
 } from "@/api/client";
 import { Button } from "@/components/button";
 import { ProtectedLine } from "@/components/protected-line";
@@ -45,9 +46,17 @@ const ERRORS: Record<string, string> = {
   offline: "errors.offline",
 };
 
+/** Margen para renovar antes de que la URL firmada (15 min) venza en camino. */
+const REFRESH_MARGIN_MS = 60_000;
+
+const COLUMNS = 3;
+const GRID_GAP = spacing.sm;
+
+type Links = Pick<Downloads, "items" | "zipUrl">;
+
 export default function DownloadScreen() {
   const { t } = useTranslation();
-  const { session, manifest } = useGallery();
+  const { session, manifest, urls, ensureUrls } = useGallery();
   const { contentWidth, isTablet } = useLayout();
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
@@ -55,6 +64,7 @@ export default function DownloadScreen() {
   const [items, setItems] = useState<DownloadItem[] | null>(null);
   const [zipUrl, setZipUrl] = useState<string | null>(null);
   const [grant, setGrant] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [cover, setCover] = useState<string | null>(null);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
@@ -75,14 +85,19 @@ export default function DownloadScreen() {
     };
   }, [session?.token, manifest?.gallery.hasCover]);
 
+  const applyLinks = useCallback((links: Downloads) => {
+    setItems(links.items);
+    setZipUrl(links.zipUrl);
+    setExpiresAt(links.expiresAt ? Date.parse(links.expiresAt) : null);
+  }, []);
+
   const onRedeem = useCallback(async () => {
     if (!session) return;
     setPending(true);
     setError(null);
     try {
       const result = await redeemDownloadCode(session.token, code);
-      setItems(result.items);
-      setZipUrl(result.zipUrl);
+      applyLinks(result);
       setGrant(result.grant ?? null);
     } catch (cause) {
       const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
@@ -90,30 +105,67 @@ export default function DownloadScreen() {
     } finally {
       setPending(false);
     }
-  }, [session, code, t]);
+  }, [session, code, applyLinks, t]);
 
   /**
-   * Las URLs firmadas viven 15 minutos. Si ya caducaron se piden otras con el
-   * grant, que NO gasta un uso del código — a diferencia de la web, donde el
-   * cliente tiene que volver a canjear solo por haber tardado.
+   * Las URLs firmadas viven 15 minutos. Antes de abrir una se mira cuándo
+   * vence y, si ya venció o está por vencer, se piden otras con el grant, que
+   * NO gasta un uso del código. No se puede esperar a que `Linking.openURL`
+   * falle: el navegador abre igual una URL vencida y muestra el 403.
    */
   const open = useCallback(
-    async (url: string) => {
+    async (pick: (links: Links) => string | null | undefined) => {
+      setError(null);
+      let links: Links = { items: items ?? [], zipUrl };
+      const stale =
+        expiresAt === null || Date.now() > expiresAt - REFRESH_MARGIN_MS;
+      if (stale && session && grant) {
+        try {
+          const fresh = await refreshDownloads(session.token, grant);
+          applyLinks(fresh);
+          links = fresh;
+        } catch (cause) {
+          const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
+          setError(t(key ?? "errors.generic"));
+          return;
+        }
+      }
+      const url = pick(links);
+      if (!url) return;
       try {
         await Linking.openURL(url);
       } catch {
-        if (!session || !grant) return;
-        try {
-          const fresh = await refreshDownloads(session.token, grant);
-          setItems(fresh.items);
-          setZipUrl(fresh.zipUrl);
-        } catch {
-          setError(t("errors.generic"));
-        }
+        setError(t("errors.generic"));
       }
     },
-    [session, grant, t],
+    [items, zipUrl, expiresAt, session, grant, applyLinks, t],
   );
+
+  // Miniatura de cada original: la previsualización con marca de agua que la
+  // galería ya usa, por código de foto. No se descarga el original para
+  // pintarla.
+  const photoIdByCode = useMemo(
+    () =>
+      new Map(
+        (manifest?.photos ?? [])
+          .filter((photo) => photo.code)
+          .map((photo) => [photo.code as string, photo.id]),
+      ),
+    [manifest?.photos],
+  );
+  const thumbIds = useMemo(
+    () =>
+      (items ?? [])
+        .map((item) => (item.code ? photoIdByCode.get(item.code) : undefined))
+        .filter((id): id is string => Boolean(id)),
+    [items, photoIdByCode],
+  );
+  useEffect(() => {
+    if (thumbIds.length > 0) ensureUrls(thumbIds);
+  }, [thumbIds, ensureUrls]);
+
+  const tileWidth =
+    (contentWidth - spacing.md * 2 - GRID_GAP * (COLUMNS - 1)) / COLUMNS;
 
   const ready = items !== null;
 
@@ -177,24 +229,55 @@ export default function DownloadScreen() {
               </Text>
             </View>
 
-            <View style={styles.list}>
-              {items.map((item, i) => (
-                <Pressable
-                  key={item.name}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("download.photo", { number: i + 1 })}
-                  onPress={() => void open(item.url)}
-                  style={({ pressed }) => [
-                    styles.item,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.itemLabel}>
-                    {t("download.photo", { number: i + 1 })}
-                  </Text>
-                  <Download size={24} color={colors.foreground} strokeWidth={1.25} />
-                </Pressable>
-              ))}
+            <View style={styles.grid}>
+              {items.map((item, i) => {
+                const label = t("download.photo", { number: i + 1 });
+                const photoId = item.code ? photoIdByCode.get(item.code) : undefined;
+                const thumb = photoId ? urls[photoId]?.url : undefined;
+                return (
+                  <Pressable
+                    key={item.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      item.code
+                        ? `${label}, ${t("gallery.photoCode", { code: item.code })}`
+                        : label
+                    }
+                    onPress={() =>
+                      void open(
+                        (links) =>
+                          links.items.find((x) => x.name === item.name)?.url,
+                      )
+                    }
+                    style={({ pressed }) => [
+                      { width: tileWidth },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.thumb}>
+                      {thumb && photoId ? (
+                        <Image
+                          source={{ uri: thumb, cacheKey: photoId }}
+                          cachePolicy="memory-disk"
+                          contentFit="cover"
+                          transition={140}
+                          style={styles.thumbImage}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={styles.thumbLabel}>
+                      <Text style={styles.itemLabel} numberOfLines={1}>
+                        {label}
+                      </Text>
+                      <Download
+                        size={20}
+                        color={colors.foreground}
+                        strokeWidth={1.25}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
 
             {error ? (
@@ -207,7 +290,7 @@ export default function DownloadScreen() {
               {zipUrl ? (
                 <Button
                   label={t("download.zipAll", { count: items.length })}
-                  onPress={() => void open(zipUrl)}
+                  onPress={() => void open((links) => links.zipUrl)}
                 />
               ) : null}
               <ProtectedLine
@@ -325,13 +408,15 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: colors.destructive,
   },
-  // Cartelas: una línea de 1px debajo de cada foto, sin cajas.
-  list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  item: {
+  // Retícula de 3 como la maqueta: miniatura 2:3 y cartela con línea de 1px.
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP },
+  thumb: { aspectRatio: 2 / 3, backgroundColor: colors.surface },
+  thumbImage: { flex: 1 },
+  thumbLabel: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 52,
+    height: 44,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },

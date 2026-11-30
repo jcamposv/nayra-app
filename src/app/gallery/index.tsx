@@ -60,7 +60,13 @@ export default function GalleryGridScreen() {
     leave,
   } = useGallery();
   const [notice, setNotice] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [chosenFilter, setFilter] = useState<Filter>("all");
+  // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
+  // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
+  const filter: Filter = selected.size > 0 ? chosenFilter : "all";
+  // Y se olvida la elección (ajuste durante el render, sin efecto): al
+  // marcar otra favorita no se salta solo a «Favoritas».
+  if (selected.size === 0 && chosenFilter !== "all") setFilter("all");
   const [menuOpen, setMenuOpen] = useState(false);
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
@@ -96,6 +102,7 @@ export default function GalleryGridScreen() {
       const message =
         result === "limit_reached"
           ? t("gallery.limitReached", {
+              count: manifest?.gallery.selectionLimit ?? 0,
               limit: manifest?.gallery.selectionLimit ?? 0,
             })
           : result === "already_submitted"
@@ -209,22 +216,29 @@ export default function GalleryGridScreen() {
         </Text>
       </View>
 
-      {count > 0 ? (
+      {/* Pestañas siempre que haya fotos, como en la maqueta. Sin favoritas
+          «Favoritas» queda desactivada y se vuelve a «Todas»: quitar la
+          última no deja al cliente en una lista vacía. */}
+      {all.length > 0 ? (
         <View style={styles.tabs} accessibilityRole="tablist">
           {(["all", "favorites"] as const).map((key) => {
             const active = filter === key;
+            const disabled = key === "favorites" && count === 0;
             return (
               <Pressable
                 key={key}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, disabled }}
+                disabled={disabled}
                 onPress={() => setFilter(key)}
                 style={[styles.tab, active && styles.tabActive]}
               >
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {key === "all"
                     ? t("filter.all")
-                    : `${t("filter.favorites")} ${count}`}
+                    : count > 0
+                      ? `${t("filter.favorites")} ${count}`
+                      : t("filter.favorites")}
                 </Text>
               </Pressable>
             );
@@ -354,8 +368,11 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
   },
+  // 44 × 44 como mínimo aunque el rótulo sea corto («Todas»).
   tab: {
     height: 44,
+    minWidth: 44,
+    alignItems: "center",
     justifyContent: "center",
     borderBottomWidth: 2,
     borderBottomColor: "transparent",

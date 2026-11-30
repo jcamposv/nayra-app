@@ -182,7 +182,8 @@ export function submitSelection(
   return request("/selections/submit", { method: "POST", body: {}, token });
 }
 
-export type DownloadItem = { name: string; url: string };
+/** `code` es el código de la foto en la galería (aditivo en la API). */
+export type DownloadItem = { name: string; url: string; code?: string };
 export type Downloads = {
   grant?: string;
   items: DownloadItem[];

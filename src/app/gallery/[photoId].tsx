@@ -120,6 +120,7 @@ export default function PhotoViewerScreen() {
       const message =
         result === "limit_reached"
           ? t("gallery.limitReached", {
+              count: manifest?.gallery.selectionLimit ?? 0,
               limit: manifest?.gallery.selectionLimit ?? 0,
             })
           : result === "already_submitted"
