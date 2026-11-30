@@ -99,7 +99,11 @@ export const PhotoTile = memo(function PhotoTile({
           pointerEvents="none"
           aria-hidden
         >
-          <Text style={styles.codeText}>{code}</Text>
+          {/* El código es el nombre de cámara (DSC_4521, a veces largo):
+              una línea, cortada por delante para que el número se vea. */}
+          <Text style={styles.codeText} numberOfLines={1} ellipsizeMode="head">
+            {code}
+          </Text>
         </View>
       ) : null}
 
@@ -156,6 +160,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 8,
     top: 8,
+    // No pasa del ancho de la miniatura, por largo que sea el nombre.
+    maxWidth: "80%",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.sm,

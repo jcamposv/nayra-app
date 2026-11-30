@@ -165,6 +165,8 @@ export default function PhotoViewerScreen() {
           {current?.code ? (
             <Text
               style={styles.code}
+              numberOfLines={1}
+              ellipsizeMode="head"
               accessibilityLabel={t("gallery.photoCode", { code: current.code })}
             >
               {current.code}
@@ -258,6 +260,8 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   code: {
+    // Comparte la barra con el contador: un nombre largo se encoge.
+    flexShrink: 1,
     fontFamily: fonts.sansSemibold,
     color: dark.muted,
     fontSize: fontSize.xs,
