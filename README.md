@@ -57,18 +57,16 @@ degradados, radio de 2px. Vino `#7A1F33` solo en el corazón de favoritas; ámba
 |---|---|
 | Paleta clara y oscura (`src/lib/theme.ts`) | `src/app/globals.css` |
 | Logo en pantalla (`src/components/logo.tsx`) | el colibrí de `src/components/shared/logo.tsx`, en SVG, con «nayra» en Geist 600 como texto |
-| Icono, splash y adaptive icon | todavía los de la marca anterior: cambiarlos exige un build nuevo de tienda |
+| Icono, splash y adaptive icon | el ícono del colibrí sobre `#131313` con el punto ámbar; splash blanco |
 | Tipografías | Instrument Serif (títulos), Instrument Sans (texto) y Geist 600 (palabra del logo) |
 
-Las tipografías de la marca se **cargan en tiempo de ejecución** con `useFonts`
-(`src/app/_layout.tsx`), con el splash retenido hasta que están listas. Así el
-cambio viaja por OTA: embeberlas con el config plugin de `expo-font` cambia el
-fingerprint de expo-updates y obliga a un build nuevo. Los archivos de
-`assets/fonts/` se llaman como el nombre PostScript de cada TTF para que, el
-día que se embeban, iOS (que resuelve por PostScript) y Android (que resuelve
-por archivo) encuentren la misma familia. Manrope y Newsreader siguen en el
-plugin solo para no cambiar el binario; la app ya no las usa. Las licencias
-OFL están junto a los archivos.
+Las tipografías van **embebidas por el config plugin de `expo-font`** y además
+se cargan con `useFonts` (`src/app/_layout.tsx`): lo segundo es lo que hizo
+llegar la marca por OTA a binarios que aún no las traían. Los archivos de
+`assets/fonts/` se llaman como el nombre PostScript de cada TTF: iOS resuelve
+la familia por el nombre PostScript y Android por el del archivo, así que si
+no coinciden una de las dos plataformas cae al tipo del sistema sin avisar.
+Las licencias OFL están junto a los archivos.
 
 La galería muestra el logo del estudio cuando tiene `custom_branding`
 (Esencial+) y el de Nayra con "Hecho con Nayra" cuando no — misma regla que la

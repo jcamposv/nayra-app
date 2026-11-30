@@ -7,7 +7,7 @@
     "scheme": "nayra",
     "userInterfaceStyle": "light",
     "icon": "./assets/images/icon.png",
-    "backgroundColor": "#F4EEE4",
+    "backgroundColor": "#FFFFFF",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -29,7 +29,7 @@
     "android": {
       "package": "com.nayraphoto.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0F3D33",
+        "backgroundColor": "#131313",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -64,7 +64,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F4EEE4",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 140
         }
@@ -73,11 +73,11 @@
         "expo-font",
         {
           "fonts": [
-            "./assets/fonts/Manrope-Regular.ttf",
-            "./assets/fonts/Manrope-SemiBold.ttf",
-            "./assets/fonts/Manrope-Bold.ttf",
-            "./assets/fonts/Newsreader-Regular.ttf",
-            "./assets/fonts/Newsreader-SemiBold.ttf"
+            "./assets/fonts/InstrumentSerif-Regular.ttf",
+            "./assets/fonts/InstrumentSans-Regular.ttf",
+            "./assets/fonts/InstrumentSans-Medium.ttf",
+            "./assets/fonts/InstrumentSans-SemiBold.ttf",
+            "./assets/fonts/Geist-SemiBold.ttf"
           ]
         }
       ]
