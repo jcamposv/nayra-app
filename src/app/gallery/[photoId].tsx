@@ -19,7 +19,7 @@ import { fetchPreview, type PhotoMeta } from "@/api/client";
 import { useGallery } from "@/lib/gallery-context";
 import { ProtectedLine } from "@/components/protected-line";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
-import { fitPhotoCode } from "@/lib/photo-code";
+import { PhotoCodeLabel } from "@/components/photo-code-label";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 60 } as const;
 
@@ -167,15 +167,20 @@ export default function PhotoViewerScreen() {
         </Text>
         <View style={[styles.side, styles.sideEnd]}>
           {current?.code ? (
-            <Text
-              style={styles.code}
-              numberOfLines={1}
+            <View
+              style={styles.codeBox}
+              accessible
               accessibilityLabel={t("gallery.photoCode", { code: current.code })}
             >
-              {/* Cortado por delante: el número y el " · 2" siempre a la
-                  vista (en la web `ellipsizeMode="head"` no existe). */}
-              {fitPhotoCode(current.code, sideWidth - spacing.md, fontSize.xs, 0.8)}
-            </Text>
+              {/* Cortado por delante; el " · 2" nunca se corta. */}
+              <PhotoCodeLabel
+                code={current.code}
+                width={sideWidth - spacing.md}
+                fontSize={fontSize.xs}
+                letterSpacing={0.8}
+                style={styles.code}
+              />
+            </View>
           ) : null}
         </View>
       </View>
@@ -269,9 +274,9 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     fontVariant: ["tabular-nums"],
   },
+  // Comparte la barra con el contador: un nombre largo se encoge.
+  codeBox: { flexShrink: 1, minWidth: 0 },
   code: {
-    // Comparte la barra con el contador: un nombre largo se encoge.
-    flexShrink: 1,
     fontFamily: fonts.sansSemibold,
     color: dark.muted,
     fontSize: fontSize.xs,

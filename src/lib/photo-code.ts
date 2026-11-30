@@ -102,3 +102,13 @@ export function fitPhotoCode(
   }
   return `…${clusters.slice(start).map((c) => c.text).join("")}`;
 }
+
+/**
+ * Separa el " · N" que la base agrega a un nombre repetido. Se dibuja aparte
+ * y sin recortar: lo que distinga a la foto no puede depender de cuánto
+ * mida cada glifo en cada fuente.
+ */
+export function splitPhotoCode(code: string): { base: string; suffix: string } {
+  const match = /^(.*?)( · \d+)$/.exec(code);
+  return match ? { base: match[1], suffix: match[2] } : { base: code, suffix: "" };
+}

@@ -1,11 +1,11 @@
 import { memo, useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
 import { Heart } from "lucide-react-native";
 
 import { colors, fonts, radius } from "@/lib/theme";
-import { fitPhotoCode } from "@/lib/photo-code";
+import { PhotoCodeLabel } from "@/components/photo-code-label";
 
 type Props = {
   id: string;
@@ -101,11 +101,14 @@ export const PhotoTile = memo(function PhotoTile({
           aria-hidden
         >
           {/* El código es el nombre de cámara (DSC_4521, a veces largo):
-              una línea, cortada por delante para que el número y el " · 2"
-              se vean siempre (también en la web). */}
-          <Text style={styles.codeText} numberOfLines={1}>
-            {fitPhotoCode(code, columnWidth * 0.8 - 12, 12, 0.7)}
-          </Text>
+              una línea, cortada por delante; el " · 2" nunca se corta. */}
+          <PhotoCodeLabel
+            code={code}
+            width={columnWidth * 0.8 - 12}
+            fontSize={12}
+            letterSpacing={0.7}
+            style={styles.codeText}
+          />
         </View>
       ) : null}
 
