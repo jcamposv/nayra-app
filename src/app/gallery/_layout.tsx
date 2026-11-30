@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,7 +17,7 @@ export default function GalleryLayout() {
   const { t } = useTranslation();
   const available = useProtectionAvailable();
   const [warned, setWarned] = useState(false);
-  const opacity = useRef(new Animated.Value(0)).current;
+  const [opacity] = useState(() => new Animated.Value(0));
 
   const onScreenshot = useCallback(() => setWarned(true), []);
   useCaptureProtection(onScreenshot);
