@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Heart } from "lucide-react-native";
 
 import { colors, fonts, radius } from "@/lib/theme";
-import { codeCharsFor, fitPhotoCode } from "@/lib/photo-code";
+import { fitPhotoCode } from "@/lib/photo-code";
 
 type Props = {
   id: string;
@@ -104,7 +104,7 @@ export const PhotoTile = memo(function PhotoTile({
               una línea, cortada por delante para que el número y el " · 2"
               se vean siempre (también en la web). */}
           <Text style={styles.codeText} numberOfLines={1}>
-            {fitPhotoCode(code, codeCharsFor(columnWidth * 0.8 - 12, 12, 0.7))}
+            {fitPhotoCode(code, columnWidth * 0.8 - 12, 12, 0.7)}
           </Text>
         </View>
       ) : null}

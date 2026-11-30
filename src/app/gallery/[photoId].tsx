@@ -19,7 +19,7 @@ import { fetchPreview, type PhotoMeta } from "@/api/client";
 import { useGallery } from "@/lib/gallery-context";
 import { ProtectedLine } from "@/components/protected-line";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
-import { codeCharsFor, fitPhotoCode } from "@/lib/photo-code";
+import { fitPhotoCode } from "@/lib/photo-code";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 60 } as const;
 
@@ -174,10 +174,7 @@ export default function PhotoViewerScreen() {
             >
               {/* Cortado por delante: el número y el " · 2" siempre a la
                   vista (en la web `ellipsizeMode="head"` no existe). */}
-              {fitPhotoCode(
-                current.code,
-                codeCharsFor(sideWidth - spacing.md, fontSize.xs, 0.8),
-              )}
+              {fitPhotoCode(current.code, sideWidth - spacing.md, fontSize.xs, 0.8)}
             </Text>
           ) : null}
         </View>
