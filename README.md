@@ -158,17 +158,22 @@ prueba en un build de preview, y solo entonces se promueve a `production`.
 # 1. Publicar en preview (build interno)
 npx eas-cli update --channel preview --environment preview -m "qué cambia"
 
-# 2. Probar en un build de preview (abrir, cerrar, volver a abrir).
-#    Anotar el "Update group ID" que imprimió el paso 1, o buscarlo:
+# 2. Probar en un build de preview: abrir (baja), cerrar y volver a abrir (aplica).
+#    Android e iOS tienen fingerprints distintos, así que el paso 1 imprime
+#    DOS "Update group ID" (uno por plataforma). Si no los anotaste:
 npx eas-cli update:list --branch preview
 
-# 3. Con el OK del dueño, promover ESE grupo a producción (mismo bundle)
-npx eas-cli update:republish --group <GROUP_ID> --destination-branch production -m "qué cambia"
+# 3. Con el OK del dueño, promover ESOS grupos a producción (mismo bundle).
+#    Una vez por plataforma:
+npx eas-cli update:republish --group <GROUP_ID_ANDROID> --destination-branch production -m "qué cambia"
+npx eas-cli update:republish --group <GROUP_ID_IOS> --destination-branch production -m "qué cambia"
 
 # Rollback en producción: republica el grupo anterior de la rama
-# (si no hay anterior, vuelve al bundle embebido en el binario)
-npx eas-cli update:list --branch production          # GROUP_ID del último
-npx eas-cli update:rollback <GROUP_ID>
+# (si no hay anterior, vuelve al bundle embebido en el binario).
+# También una vez por plataforma, con el último grupo de cada una:
+npx eas-cli update:list --branch production
+npx eas-cli update:rollback <GROUP_ID_ANDROID>
+npx eas-cli update:rollback <GROUP_ID_IOS>
 
 # Rollback directo al bundle que trae el binario de la tienda
 npx eas-cli update:roll-back-to-embedded --channel production
