@@ -1,10 +1,11 @@
 import { memo, useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
 import { Heart } from "lucide-react-native";
 
 import { colors, fonts, radius } from "@/lib/theme";
+import { PhotoCodeLabel } from "@/components/photo-code-label";
 
 type Props = {
   id: string;
@@ -99,7 +100,15 @@ export const PhotoTile = memo(function PhotoTile({
           pointerEvents="none"
           aria-hidden
         >
-          <Text style={styles.codeText}>{code}</Text>
+          {/* El código es el nombre de cámara (DSC_4521, a veces largo):
+              una línea, cortada por delante; el " · 2" nunca se corta. */}
+          <PhotoCodeLabel
+            code={code}
+            width={columnWidth * 0.8 - 12}
+            fontSize={12}
+            letterSpacing={0.7}
+            style={styles.codeText}
+          />
         </View>
       ) : null}
 
@@ -156,6 +165,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 8,
     top: 8,
+    // No pasa del ancho de la miniatura, por largo que sea el nombre.
+    maxWidth: "80%",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.sm,
