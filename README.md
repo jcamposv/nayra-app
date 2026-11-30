@@ -57,18 +57,16 @@ degradados, radio de 2px. Vino `#7A1F33` solo en el corazón de favoritas; ámba
 |---|---|
 | Paleta clara y oscura (`src/lib/theme.ts`) | `src/app/globals.css` |
 | Logo en pantalla (`src/components/logo.tsx`) | el colibrí de `src/components/shared/logo.tsx`, en SVG, con «nayra» en Geist 600 como texto |
-| Icono, splash y adaptive icon | todavía los de la marca anterior: cambiarlos exige un build nuevo de tienda |
+| Icono, splash y adaptive icon | el ícono del colibrí sobre `#131313` con el punto ámbar; splash blanco |
 | Tipografías | Instrument Serif (títulos), Instrument Sans (texto) y Geist 600 (palabra del logo) |
 
-Las tipografías de la marca se **cargan en tiempo de ejecución** con `useFonts`
-(`src/app/_layout.tsx`), con el splash retenido hasta que están listas. Así el
-cambio viaja por OTA: embeberlas con el config plugin de `expo-font` cambia el
-fingerprint de expo-updates y obliga a un build nuevo. Los archivos de
-`assets/fonts/` se llaman como el nombre PostScript de cada TTF para que, el
-día que se embeban, iOS (que resuelve por PostScript) y Android (que resuelve
-por archivo) encuentren la misma familia. Manrope y Newsreader siguen en el
-plugin solo para no cambiar el binario; la app ya no las usa. Las licencias
-OFL están junto a los archivos.
+Las tipografías van **embebidas por el config plugin de `expo-font`** y además
+se cargan con `useFonts` (`src/app/_layout.tsx`): lo segundo es lo que hizo
+llegar la marca por OTA a binarios que aún no las traían. Los archivos de
+`assets/fonts/` se llaman como el nombre PostScript de cada TTF: iOS resuelve
+la familia por el nombre PostScript y Android por el del archivo, así que si
+no coinciden una de las dos plataformas cae al tipo del sistema sin avisar.
+Las licencias OFL están junto a los archivos.
 
 La galería muestra el logo del estudio cuando tiene `custom_branding`
 (Esencial+) y el de Nayra con "Hecho con Nayra" cuando no — misma regla que la
@@ -197,6 +195,15 @@ actualizaciones.
 
 Los cambios nativos siguen el camino de siempre: subir `version` en
 `app.json` y `package.json`, `eas build --profile production` y `eas submit`.
+
+**OTA para la 1.0.2 de las tiendas:** desde el merge del ícono, splash y
+tipografías embebidas, `main` tiene otro fingerprint y sus OTA ya no llegan a
+la 1.0.2 (runtimes iOS `27828b3f83f199bb003498ff08311a86f27dd359`, Android
+`743394974e7ff89515dee0aa99a5112fe0601f0b`). Mientras haya usuarios en 1.0.2,
+una OTA para ellos se publica desde una rama creada en `536158e` (último
+commit de `main` con ese runtime), con el arreglo aplicado encima; antes de
+publicar, comprobar que `npx expo-updates fingerprint:generate --platform ios|android`
+da esos dos hashes.
 
 **16 KB (Google Play):** las `.so` de 64 bits de los AAB de SDK 57 ya están
 alineadas a 16 KB (`p_align 0x4000`) y el bundle se genera con
