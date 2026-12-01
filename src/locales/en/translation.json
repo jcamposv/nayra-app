@@ -193,7 +193,10 @@
       "unsupported": "Not available",
       "deniedTitle": "Notifications are off",
       "deniedHint": "Turn them on in your phone's settings.",
-      "tokenInUse": "This phone receives notifications for another Nayra account. Sign out of that account to receive them here."
+      "tokenInUse": "This phone receives notifications for another Nayra account. Sign out of that account to receive them here.",
+      "unavailable": "Android notifications aren't available in this version of the app yet. They'll arrive in an update.",
+      "failedTitle": "Couldn't turn on notifications",
+      "failedHint": "We couldn't register this phone for notifications. Check your connection and tap to try again."
     },
     "galleries": {
       "title": "Galleries",
@@ -373,9 +376,12 @@
       },
       "errors": {
         "title": "Write a title of at least 2 characters.",
-        "end": "The end must be after the start.",
-        "amount": "Enter a valid amount, for example 1500 or 1500.50."
-      }
+        "end": "The end can't be the same as the start.",
+        "amount": "Enter a valid amount, for example 1500 or 1500.50.",
+        "mapsUrl": "Paste a link that starts with https://"
+      },
+      "mapsUrl": "Google Maps link",
+      "endsNextDay": "Ends the next day."
     },
     "types": {
       "title": "Appointment types",

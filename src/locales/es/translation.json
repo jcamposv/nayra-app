@@ -193,7 +193,10 @@
       "unsupported": "No disponibles",
       "deniedTitle": "Los avisos están desactivados",
       "deniedHint": "Actívalos en los ajustes del teléfono.",
-      "tokenInUse": "Este teléfono recibe los avisos de otra cuenta de Nayra. Cierra sesión en esa cuenta para recibirlos aquí."
+      "tokenInUse": "Este teléfono recibe los avisos de otra cuenta de Nayra. Cierra sesión en esa cuenta para recibirlos aquí.",
+      "unavailable": "Los avisos en Android todavía no están disponibles en esta versión de la app. Llegarán en una actualización.",
+      "failedTitle": "No se pudieron activar los avisos",
+      "failedHint": "No pudimos registrar este teléfono para recibir avisos. Revisa tu conexión y toca para intentarlo de nuevo."
     },
     "galleries": {
       "title": "Galerías",
@@ -373,9 +376,12 @@
       },
       "errors": {
         "title": "Escribe un título de al menos 2 caracteres.",
-        "end": "El fin tiene que ser después del inicio.",
-        "amount": "Escribe un monto válido, por ejemplo 1500 o 1500.50."
-      }
+        "end": "El fin no puede ser igual al inicio.",
+        "amount": "Escribe un monto válido, por ejemplo 1500 o 1500.50.",
+        "mapsUrl": "Pega un enlace que empiece con https://"
+      },
+      "mapsUrl": "Enlace de Google Maps",
+      "endsNextDay": "Termina al día siguiente."
     },
     "types": {
       "title": "Tipos de cita",

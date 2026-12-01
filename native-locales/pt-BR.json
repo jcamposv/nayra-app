@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSFaceIDUsageDescription": "A Nayra usa o Face ID para desbloquear seu estúdio se você ativar o bloqueio em Ajustes."
+  }
+}

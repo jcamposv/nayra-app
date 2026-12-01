@@ -193,7 +193,10 @@
       "unsupported": "Indisponíveis",
       "deniedTitle": "Os avisos estão desativados",
       "deniedHint": "Ative-os nos ajustes do celular.",
-      "tokenInUse": "Este celular recebe os avisos de outra conta Nayra. Saia dessa conta para recebê-los aqui."
+      "tokenInUse": "Este celular recebe os avisos de outra conta Nayra. Saia dessa conta para recebê-los aqui.",
+      "unavailable": "Os avisos no Android ainda não estão disponíveis nesta versão do app. Chegarão em uma atualização.",
+      "failedTitle": "Não foi possível ativar os avisos",
+      "failedHint": "Não conseguimos registrar este celular para receber avisos. Confira sua conexão e toque para tentar de novo."
     },
     "galleries": {
       "title": "Galerias",
@@ -373,9 +376,12 @@
       },
       "errors": {
         "title": "Escreva um título com pelo menos 2 caracteres.",
-        "end": "O fim precisa ser depois do início.",
-        "amount": "Escreva um valor válido, por exemplo 1500 ou 1500,50."
-      }
+        "end": "O fim não pode ser igual ao início.",
+        "amount": "Escreva um valor válido, por exemplo 1500 ou 1500,50.",
+        "mapsUrl": "Cole um link que comece com https://"
+      },
+      "mapsUrl": "Link do Google Maps",
+      "endsNextDay": "Termina no dia seguinte."
     },
     "types": {
       "title": "Tipos de compromisso",

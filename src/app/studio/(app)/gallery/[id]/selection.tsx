@@ -45,7 +45,8 @@ export default function StudioSelectionScreen() {
   const shareList = useCallback(() => {
     if (!data) return;
     const lines = data.photos.map((p) =>
-      [p.finalFilename ?? p.rawFilename ?? p.filename, p.note ? `— ${p.note}` : ""]
+      // El RAW primero: es lo que se busca en Lightroom para editar.
+      [p.rawFilename ?? p.filename, p.note ? `— ${p.note}` : ""]
         .filter(Boolean)
         .join(" "),
     );
@@ -158,7 +159,7 @@ function SelectionTile({
   onError: () => void;
 }) {
   const { t } = useTranslation();
-  const file = photo.finalFilename ?? photo.rawFilename ?? photo.filename;
+  const file = photo.rawFilename ?? photo.filename;
   return (
     <View
       style={[styles.tile, { width: size, marginLeft: first ? spacing.lg : gap }]}

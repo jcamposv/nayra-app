@@ -102,6 +102,11 @@
       },
       "router": {}
     },
-    "owner": "jcamposv"
+    "owner": "jcamposv",
+    "locales": {
+      "es": "./native-locales/es.json",
+      "pt-BR": "./native-locales/pt-BR.json",
+      "en": "./native-locales/en.json"
+    }
   }
 }
