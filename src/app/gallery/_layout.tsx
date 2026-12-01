@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
 import { Logo } from "@/components/logo";
 import { GalleryProvider } from "@/lib/gallery-context";
 import { useCaptureProtection, useProtectionAvailable } from "@/lib/protection";
+import { captureProtectedAt } from "@/lib/protection-route";
 import {
   colors,
   dark,
@@ -28,7 +29,10 @@ export default function GalleryLayout() {
   const [opacity] = useState(() => new Animated.Value(0));
 
   const onScreenshot = useCallback(() => setWarned(true), []);
-  useCaptureProtection(onScreenshot);
+  // El modo fotógrafo puede quedar encima de una galería montada; ahí no se
+  // bloquea nada (ver `useCaptureProtection`).
+  const pathname = usePathname();
+  useCaptureProtection(onScreenshot, captureProtectedAt(pathname));
 
   // Solo opacity: se compone en la GPU y no dispara layout.
   useEffect(() => {

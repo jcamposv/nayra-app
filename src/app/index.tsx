@@ -2,28 +2,39 @@ import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
+import { getMode } from "@/lib/mode";
 import { listSessions } from "@/lib/session";
+import { takePendingNotificationRoute } from "@/lib/studio/notification-routing";
+import { hasStudioSession } from "@/lib/studio/supabase";
 import { colors } from "@/lib/theme";
 
 /**
- * Arranque. Decide a dónde entra el cliente según lo que tenga guardado:
- * sin galerías pide el código, con una entra directo, y con varias muestra
- * la lista para que elija — que es lo que se espera de una app y no de una
- * página que solo sabe abrir una cosa.
+ * Arranque. Vuelve a la entrada que se usó por última vez:
+ *
+ * - Fotógrafo con sesión → su estudio (o la pantalla del aviso que abrió la
+ *   app).
+ * - Cliente: sin galerías pide el código, con una entra directo, y con
+ *   varias muestra la lista para que elija.
+ * - Sin nada guardado → la bienvenida con las dos entradas.
  */
 export default function BootScreen() {
   useEffect(() => {
     let active = true;
-    listSessions()
-      .then((sessions) => {
-        if (!active) return;
-        if (sessions.length === 0) router.replace("/access");
-        else if (sessions.length === 1) router.replace("/gallery");
-        else router.replace("/galleries");
-      })
-      .catch(() => {
-        if (active) router.replace("/access");
-      });
+    void (async () => {
+      const [mode, studio, sessions] = await Promise.all([
+        getMode(),
+        hasStudioSession(),
+        listSessions().catch(() => []),
+      ]);
+      if (!active) return;
+      // Después de las lecturas: la respuesta del aviso llega en paralelo.
+      const notificationRoute = takePendingNotificationRoute();
+      if (studio && (notificationRoute || mode !== "client" || sessions.length === 0)) {
+        router.replace((notificationRoute ?? "/studio") as never);
+      } else if (sessions.length === 1) router.replace("/gallery");
+      else if (sessions.length > 1) router.replace("/galleries");
+      else router.replace("/welcome");
+    })();
     return () => {
       active = false;
     };

@@ -44,3 +44,6 @@ example
 
 # Variables locales
 .env
+
+# FCM: va como variable de archivo de EAS (GOOGLE_SERVICES_JSON), no en el repo
+google-services.json

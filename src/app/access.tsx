@@ -25,6 +25,7 @@ import {
   normalizeCode,
 } from "@/lib/access-code";
 import { useLayout } from "@/lib/layout";
+import { setMode } from "@/lib/mode";
 import {
   colors,
   fonts,
@@ -160,6 +161,19 @@ export default function AccessCodeScreen() {
             />
 
             <Text style={styles.noCode}>{t("access.noCode")}</Text>
+
+            {/* La otra entrada de la app, para quien llegó aquí sin pasar por
+                la bienvenida (p. ej. tras salir de su última galería). */}
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => {
+                void setMode("studio");
+                router.push("/studio");
+              }}
+              style={styles.studioLink}
+            >
+              <Text style={styles.studioLinkText}>{t("access.studioLink")}</Text>
+            </Pressable>
           </View>
 
           <ProtectedLine
@@ -232,6 +246,13 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     lineHeight: 22,
     color: colors.destructive,
+  },
+  studioLink: { minHeight: 44, justifyContent: "center" },
+  studioLinkText: {
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.sm,
+    color: colors.foreground,
+    textDecorationLine: "underline",
   },
   noCode: {
     fontFamily: fonts.sans,

@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { FlashList } from "@shopify/flash-list";
+import { useTranslation } from "react-i18next";
+
+import { listGalleries, type StudioGallery } from "@/api/studio";
+import { Button } from "@/components/button";
+import { GalleryRow } from "@/components/studio/gallery-row";
+import { LoadingState, MessageState, Notice, ScreenHeader } from "@/components/studio/ui";
+import {
+  dismissPushInvite,
+  enablePush,
+  getPushStatus,
+  pushInviteSeen,
+} from "@/lib/studio/push";
+import { useStudio } from "@/lib/studio/studio-context";
+import { useErrorText } from "@/lib/studio/use-resource";
+import { colors, fonts, fontSize, spacing } from "@/lib/theme";
+
+const PAGE = 50;
+
+/**
+ * Invitación a activar avisos. El permiso del sistema se pide aquí, después
+ * de que el fotógrafo ve su lista y entiende para qué sirve, y no al abrir la
+ * app: un «no» del sistema ya no se puede volver a preguntar.
+ */
+function PushInvite() {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(false);
+  // Lo que salió mal al activar: se dice en la misma tarjeta, no en silencio.
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [status, seen] = await Promise.all([getPushStatus(), pushInviteSeen()]);
+      if (!active) return;
+      if (status === "token_in_use") {
+        setProblem(t("studio.push.tokenInUse"));
+        setVisible(true);
+      } else if (status === "failed") {
+        setProblem(t("studio.push.failedHint"));
+        setVisible(true);
+      } else {
+        setVisible(status === "undetermined" && !seen);
+      }
+    })().catch((cause) => console.warn("No se pudo leer el permiso de avisos", cause));
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  if (!visible) return null;
+
+  if (problem) {
+    return (
+      <View style={styles.invite}>
+        <Notice text={problem} />
+        <Button label={t("studio.common.close")} variant="ghost" onPress={() => setVisible(false)} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.invite}>
+      <Text style={styles.inviteTitle}>{t("studio.push.inviteTitle")}</Text>
+      <Text style={styles.inviteBody}>{t("studio.push.inviteBody")}</Text>
+      <View style={styles.inviteActions}>
+        <Button
+          label={t("studio.push.enable")}
+          loading={pending}
+          onPress={() => {
+            setPending(true);
+            enablePush()
+              .then((status) => {
+                if (status === "token_in_use") setProblem(t("studio.push.tokenInUse"));
+                else if (status === "failed") setProblem(t("studio.push.failedHint"));
+                else if (status === "unavailable") setProblem(t("studio.push.unavailable"));
+                else setVisible(false);
+              })
+              .catch((cause) => {
+                console.error("No se pudieron activar los avisos", cause);
+                setProblem(t("studio.push.failedHint"));
+              })
+              .finally(() => setPending(false));
+          }}
+          style={styles.flex}
+        />
+        <Button
+          label={t("studio.push.later")}
+          variant="ghost"
+          onPress={() => {
+            setVisible(false);
+            void dismissPushInvite();
+          }}
+          style={styles.flex}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Galerías con su actividad, de 50 en 50 por cursor. */
+export default function StudioGalleriesScreen() {
+  const { t } = useTranslation();
+  const { me } = useStudio();
+  const errorText = useErrorText();
+  const [items, setItems] = useState<StudioGallery[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [moreError, setMoreError] = useState<unknown>(null);
+  const seq = useRef(0);
+
+  const applyFirst = useCallback((id: number, page: Awaited<ReturnType<typeof listGalleries>>) => {
+    if (id !== seq.current) return;
+    setItems(page.galleries);
+    setCursor(page.nextCursor);
+    setDone(page.nextCursor === null);
+    setError(null);
+    setMoreError(null);
+  }, []);
+
+  const fetchFirst = useCallback(() => {
+    const id = ++seq.current;
+    return listGalleries(null, PAGE)
+      .then((page) => applyFirst(id, page))
+      .catch((cause) => {
+        if (id === seq.current) setError(cause);
+      })
+      .finally(() => {
+        if (id === seq.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
+  }, [applyFirst]);
+
+  const loadFirst = useCallback(
+    (mode: "load" | "refresh") => {
+      if (mode === "load") setLoading(true);
+      else setRefreshing(true);
+      return fetchFirst();
+    },
+    [fetchFirst],
+  );
+
+  const loadMore = useCallback(async () => {
+    if (done || loadingMore || !cursor || loading || refreshing) return;
+    const id = seq.current;
+    setLoadingMore(true);
+    try {
+      const page = await listGalleries(cursor, PAGE);
+      if (id !== seq.current) return;
+      setItems((prev) => {
+        const seen = new Set(prev.map((g) => g.id));
+        return [...prev, ...page.galleries.filter((g) => !seen.has(g.id))];
+      });
+      setCursor(page.nextCursor);
+      setDone(page.nextCursor === null);
+      setMoreError(null);
+    } catch (cause) {
+      if (id === seq.current) setMoreError(cause);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [cursor, done, loading, loadingMore, refreshing]);
+
+  useEffect(() => {
+    void fetchFirst();
+  }, [fetchFirst]);
+
+  const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
+
+  const header = (
+    <View>
+      <ScreenHeader title={t("studio.galleries.title")} subtitle={me?.studio.name} />
+      <PushInvite />
+      <View style={styles.rule} />
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <View style={styles.root}>
+        {header}
+        <LoadingState />
+      </View>
+    );
+  }
+
+  if (error && items.length === 0) {
+    return (
+      <View style={styles.root}>
+        {header}
+        <MessageState
+          title={t("studio.errors.loadTitle")}
+          body={errorText(error)}
+          actionLabel={t("studio.common.retry")}
+          onAction={() => void loadFirst("load")}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <FlashList
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <GalleryRow gallery={item} onOpen={open} />}
+        ListHeaderComponent={
+          <View>
+            {header}
+            {error ? <Notice tone="error" text={errorText(error)} /> : null}
+          </View>
+        }
+        ListEmptyComponent={
+          <MessageState title={t("studio.galleries.emptyTitle")} body={t("studio.galleries.empty")} />
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator style={styles.footer} color={colors.foreground} />
+          ) : moreError ? (
+            <View style={styles.footer}>
+              <Notice tone="error" text={errorText(moreError)} />
+              <Button
+                label={t("studio.common.retry")}
+                variant="ghost"
+                onPress={() => void loadMore()}
+                style={styles.retry}
+              />
+            </View>
+          ) : null
+        }
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.5}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadFirst("refresh")}
+            tintColor={colors.foreground}
+          />
+        }
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.canvas },
+  flex: { flex: 1 },
+  rule: { height: 1, backgroundColor: colors.foreground, marginHorizontal: spacing.lg },
+  footer: { padding: spacing.lg, gap: spacing.sm },
+  retry: { alignSelf: "stretch" },
+  invite: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+  },
+  inviteTitle: { fontFamily: fonts.sansSemibold, fontSize: fontSize.md, color: colors.foreground },
+  inviteBody: { fontFamily: fonts.sans, fontSize: fontSize.sm, lineHeight: 22, color: colors.muted },
+  inviteActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs },
+});

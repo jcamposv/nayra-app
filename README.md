@@ -1,7 +1,13 @@
 # Nayra App
 
-Visor nativo de galerías para el cliente final de [Nayra](../nayra), con
-bloqueo de captura de pantalla a nivel de sistema operativo.
+Una sola app con dos entradas:
+
+- **«Tengo un código»** — visor nativo de galerías para el cliente final de
+  [Nayra](../nayra), sin cuenta y con bloqueo de captura de pantalla a nivel
+  de sistema operativo.
+- **«Soy fotógrafo»** — la cuenta de la web en el bolsillo: galerías con su
+  actividad, compartir, códigos de descarga, agenda y avisos push. Ver
+  [Modo fotógrafo](#modo-fotógrafo).
 
 El cliente abre su galería con un **código de 10 caracteres** que le da su
 fotógrafo — sin cuenta, sin correo, sin contraseña. Ve sus fotos, marca
@@ -22,7 +28,8 @@ resolución y con marca, así que la captura no sirve para imprimir.
 ## Navegación
 
 ```
-/            arranque: decide según lo guardado
+/            arranque: vuelve a la última entrada usada
+/welcome     las dos entradas (cliente y fotógrafo)
 /access      pedir código (hero + formulario)
 /galleries   tus galerías guardadas
 /gallery     la galería activa (aquí vive la protección)
@@ -44,6 +51,73 @@ solo esa y deja el resto.
 Cada sesión vive en su propia clave de `expo-secure-store`, con un índice
 aparte que solo lleva ids: SecureStore no promete funcionar con valores
 grandes en Android, y un único blob con todas crecería sin techo.
+
+## Modo fotógrafo
+
+```
+/studio/login                     inicio de sesión (cuenta de la web)
+/studio                           pestañas: Galerías · Agenda · Ajustes
+/studio/gallery/[id]              actividad, selección y atajos para entregar
+/studio/gallery/[id]/selection    favoritas con miniaturas, código y nota
+/studio/gallery/[id]/share        WhatsApp, hoja nativa y QR
+/studio/gallery/[id]/codes        códigos de descarga: usos, vencimiento, revocar
+/studio/gallery/[id]/new-code     crear código (el código en claro se ve una vez)
+/studio/appointment/[id]          crear (`new`) o editar una cita
+/studio/types                     tipos de cita con color
+```
+
+- **API:** `/api/studio/v1` de la web (contrato en `src/app/api/studio/v1/CONTRACT.md`
+  del repo `nayra`). Cliente en `src/api/studio.ts`: manda el `access_token` de
+  Supabase, refresca y reintenta una vez ante un `401`, bloquea la app con una
+  explicación ante `403 no_studio` / `email_unverified`, y reintenta las
+  lecturas tras un `429`.
+- **Sesión:** `@supabase/supabase-js` con SecureStore como almacenamiento
+  (`src/lib/studio/chunked-storage.ts` parte la sesión en trozos: pasa de los
+  2 KB que SecureStore admite en Android). Al cerrar sesión se usa
+  `scope: "local"`, que no cierra la sesión de la web.
+- **Biometría:** opcional desde Ajustes (`expo-local-authentication`); se pide
+  al abrir y al volver tras un minuto en segundo plano.
+- **Avisos push:** `expo-notifications`. El permiso se pide desde la
+  invitación de la lista de galerías o desde Ajustes, nunca al arrancar. El
+  token se registra en `POST /devices` (con un `installationId` propio) al
+  iniciar sesión y en cada arranque, y se borra con `DELETE /devices` al
+  cerrar sesión. Tocar un aviso abre su pantalla
+  (`src/lib/studio/notification-route.ts`).
+- **Métricas:** el backend cuenta la instalación con el primer `POST /devices`
+  y la actividad semanal con cualquier request con sesión; la app no llama a
+  nada aparte.
+- **Agenda:** se pinta en la zona horaria del estudio (`/me`), no en la del
+  teléfono (`src/lib/studio/tz.ts`).
+- **Captura de pantalla:** el bloqueo sigue solo en `gallery/` (modo
+  cliente). El modo fotógrafo no lo necesita.
+
+Variables (`.env.example`): `EXPO_PUBLIC_SUPABASE_URL` y
+`EXPO_PUBLIC_SUPABASE_ANON_KEY`, los mismos valores públicos que usa la web.
+Sin ellas el modo cliente funciona igual y el login del fotógrafo lo explica.
+Para builds y OTA tienen que estar en las variables de EAS de cada entorno.
+
+**Push en Android** necesita FCM. `app.config.js` pone
+`android.googleServicesFile` solo si el archivo existe: en EAS sale de la
+variable de archivo `GOOGLE_SERVICES_JSON` y en local de
+`./google-services.json` (ignorado por git: trae la API key de Firebase y los
+escáneres de secretos la marcan, aunque esté restringida al paquete). Además
+hay que subir la clave de cuenta de servicio FCM V1 en `eas credentials`.
+Sin el archivo el build funciona y Ajustes dice que los avisos de Android aún
+no están disponibles. **En iOS** EAS configura la clave de APNs al hacer el
+build.
+
+```bash
+eas env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json \
+  --visibility sensitive --environment preview --environment production
+```
+
+## Pruebas
+
+```bash
+pnpm test        # node --test: zonas horarias, rutas de avisos, almacenamiento, errores, montos
+pnpm typecheck
+pnpm lint
+```
 
 ## Marca
 
@@ -77,7 +151,9 @@ galería web.
 - Expo SDK 57 · React Native 0.86 · expo-router · TypeScript estricto
 - `expo-screen-capture` (protección) · `expo-secure-store` (sesión)
 - `expo-image` con `cacheKey` estable · `@shopify/flash-list`
-- react-i18next — español (fuente de verdad) y portugués de Brasil
+- react-i18next — español (fuente de verdad), portugués de Brasil e inglés
+- Modo fotógrafo: `@supabase/supabase-js`, `expo-notifications`,
+  `expo-local-authentication`, `qrcode` (QR dibujado en SVG)
 
 ## Arranque
 
@@ -132,9 +208,10 @@ navegador y muestra la página con el código, que es una degradación aceptable
 
 ## API
 
-La app consume `/api/client/v1/*` de la app web de Nayra. Nunca habla con
-Supabase ni con R2 directamente: no lleva llave anónima ni credenciales de
-almacenamiento, solo baja bytes de URLs que el servidor ya firmó.
+El modo cliente consume `/api/client/v1/*` de la app web de Nayra. Nunca habla
+con Supabase ni con R2 directamente: no usa la llave anónima ni credenciales
+de almacenamiento, solo baja bytes de URLs que el servidor ya firmó. (El modo
+fotógrafo sí usa Supabase, solo para iniciar sesión.)
 
 La sesión es un token HMAC que guarda el propio dispositivo; el servidor no
 guarda ninguna fila por sesión. Cuando el fotógrafo regenera el enlace en su

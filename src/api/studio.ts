@@ -1,0 +1,394 @@
+import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
+import { retryDelayMs, type StudioErrorCode } from "@/lib/studio/errors";
+
+/**
+ * Cliente de `/api/studio/v1` (contrato: `src/app/api/studio/v1/CONTRACT.md`
+ * en el repo web). Manda el `access_token` de Supabase y resuelve aquí lo que
+ * el contrato pide a todas las llamadas:
+ *
+ *   401 → refresca la sesión y reintenta una vez; si vuelve a fallar, avisa
+ *         para cerrar sesión.
+ *   403 no_studio / email_unverified → avisa para bloquear el modo fotógrafo.
+ *   429 → en lecturas espera unos segundos y reintenta una vez.
+ */
+
+export const API_BASE = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+const BASE = `${API_BASE}/api/studio/v1`;
+
+export class StudioApiError extends Error {
+  constructor(
+    readonly code: StudioErrorCode,
+    readonly status: number,
+    readonly reason: string | null = null,
+    readonly fields: Record<string, string[]> | null = null,
+  ) {
+    super(reason ? `${code}:${reason}` : code);
+    this.name = "StudioApiError";
+  }
+}
+
+type Handlers = {
+  onUnauthorized: () => void;
+  onBlocked: (code: "no_studio" | "email_unverified") => void;
+};
+
+let handlers: Handlers = { onUnauthorized: () => {}, onBlocked: () => {} };
+
+/** Lo registra el proveedor de la sesión del estudio. */
+export function setStudioApiHandlers(next: Handlers): void {
+  handlers = next;
+}
+
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+type Options = {
+  method?: Method;
+  body?: unknown;
+  query?: Record<string, string | number | null | undefined>;
+};
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function accessToken(forceRefresh: boolean): Promise<string | null> {
+  const auth = getSupabase().auth;
+  if (forceRefresh) {
+    const { data, error } = await auth.refreshSession();
+    if (error) return null;
+    return data.session?.access_token ?? null;
+  }
+  const { data } = await auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+async function send(path: string, options: Options, token: string): Promise<Response> {
+  const { method = "GET", body, query } = options;
+  const search = query
+    ? Object.entries(query)
+        .filter(([, value]) => value !== null && value !== undefined && value !== "")
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+        .join("&")
+    : "";
+  try {
+    return await fetch(`${BASE}${path}${search ? `?${search}` : ""}`, {
+      method,
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new StudioApiError("offline", 0);
+  }
+}
+
+export async function studioRequest<T>(path: string, options: Options = {}): Promise<T> {
+  if (!isStudioConfigured || !API_BASE) throw new StudioApiError("not_configured", 0);
+
+  let token = await accessToken(false);
+  if (!token) {
+    handlers.onUnauthorized();
+    throw new StudioApiError("unauthorized", 401);
+  }
+
+  let response = await send(path, options, token);
+
+  if (response.status === 401) {
+    token = await accessToken(true);
+    if (token) response = await send(path, options, token);
+    if (!token || response.status === 401) {
+      handlers.onUnauthorized();
+      throw new StudioApiError("unauthorized", 401);
+    }
+  }
+
+  // Solo lecturas: reintentar una escritura a ciegas podría duplicarla.
+  if (response.status === 429 && (options.method ?? "GET") === "GET") {
+    await wait(retryDelayMs(response.headers.get("Retry-After")));
+    response = await send(path, options, token);
+  }
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as {
+      error?: string;
+      reason?: string;
+      fields?: Record<string, string[]>;
+    } | null;
+    const code = (payload?.error ?? (response.status === 429 ? "too_many_requests" : "server_error")) as StudioErrorCode;
+    if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
+    throw new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
+  }
+
+  return (await response.json()) as T;
+}
+
+// ─── Tipos del contrato ────────────────────────────────────────────────────
+
+export type Me = {
+  user: { id: string; email: string; emailVerified: boolean };
+  studio: { id: string; name: string; locale: string; timezone: string; currency: string };
+  plan: { id: string; paying: boolean };
+  modules: { galleries: boolean; agenda: boolean; finance: boolean };
+};
+
+export type SelectionState = "none" | "in_progress" | "submitted";
+
+export type StudioGallery = {
+  id: string;
+  title: string;
+  clientName: string | null;
+  status: string;
+  workflow: "edited" | "proofing" | string;
+  appOnly: boolean;
+  createdAt: string;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  selection: {
+    state: SelectionState;
+    count: number;
+    submittedAt: string | null;
+    limit: number | null;
+  };
+  activity: {
+    views: number;
+    lastViewedAt: string | null;
+    downloads: number;
+    lastDownloadAt: string | null;
+    activeCodes: number;
+  };
+};
+
+export type Share = {
+  title: string;
+  clientName: string | null;
+  url: string | null;
+  appCode: string | null;
+  published: boolean;
+  appOnly: boolean;
+};
+
+export type GalleryDetail = StudioGallery & { clientNote: string | null; share: Share };
+
+export type SelectionPhoto = {
+  photoId: string;
+  code: string;
+  filename: string;
+  rawFilename: string | null;
+  finalFilename: string | null;
+  note: string | null;
+  thumbUrl: string | null;
+};
+
+export type SelectionDetail = {
+  gallery: {
+    id: string;
+    title: string;
+    workflow: string;
+    createdAt: string;
+    clientNote: string | null;
+    selection: { state: SelectionState; count: number; submittedAt: string | null };
+  };
+  photos: SelectionPhoto[];
+};
+
+export type DownloadCode = {
+  id: string;
+  scope: "all" | "selected";
+  state: "active" | "revoked" | "expired" | "exhausted";
+  maxUses: number | null;
+  usedCount: number;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  frozenPhotoCount: number | null;
+};
+
+export type NewDownloadCode = {
+  scope: "all" | "selected";
+  expiresInDays: number;
+  maxUses: number | null;
+  sendEmail: boolean;
+  sendWhatsApp: boolean;
+};
+
+export type CreatedDownloadCode = {
+  code: string;
+  id: string;
+  expiresAt: string;
+  noticeHeld: boolean;
+};
+
+export type AppointmentType = { id: string; name: string; color: string; position: number };
+
+export type Appointment = {
+  id: string;
+  title: string;
+  clientName: string | null;
+  clientEmail: string | null;
+  clientPhone: string | null;
+  startsAt: string;
+  endsAt: string;
+  location: string | null;
+  /** Solo lo trae el backend con edición parcial (nayra #74). */
+  mapsUrl?: string | null;
+  notes: string | null;
+  status: "scheduled" | "completed" | "cancelled";
+  clientConfirmedAt: string | null;
+  clientResponse: "confirmed" | "reschedule" | null;
+  priceCents: number | null;
+  paidCents: number | null;
+  typeId: string | null;
+};
+
+export type AppointmentInput = {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  typeId?: string | null;
+  clientName?: string;
+  clientEmail?: string;
+  clientPhone?: string;
+  location?: string;
+  mapsUrl?: string;
+  notes?: string;
+  whenLabel?: string;
+  priceCents?: number | null;
+  depositCents?: number | null;
+  sendEmail: boolean;
+  sendWhatsApp: boolean;
+};
+
+export type QuietHours = {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timezone: string | null;
+};
+
+export type NotificationPreferences = {
+  selectionSubmitted: boolean;
+  extraPhotosRequested: boolean;
+  downloadActivity: boolean;
+  paymentRecorded: boolean;
+  appointmentReminder: boolean;
+  quietHours: QuietHours;
+};
+
+export type PreferencesPatch = Partial<Omit<NotificationPreferences, "quietHours">> & {
+  quietHours?: Partial<QuietHours>;
+};
+
+// ─── Rutas ─────────────────────────────────────────────────────────────────
+
+export const getMe = () => studioRequest<Me>("/me");
+
+export const listGalleries = (cursor: string | null, limit = 50) =>
+  studioRequest<{ galleries: StudioGallery[]; nextCursor: string | null }>("/galleries", {
+    query: { limit, cursor },
+  });
+
+export const getGallery = (id: string) =>
+  studioRequest<{ gallery: GalleryDetail }>(`/galleries/${encodeURIComponent(id)}`);
+
+export const getSelection = (id: string) =>
+  studioRequest<SelectionDetail>(`/galleries/${encodeURIComponent(id)}/selection`);
+
+export const getShare = (id: string) =>
+  studioRequest<Share>(`/galleries/${encodeURIComponent(id)}/share`);
+
+export const listDownloadCodes = (galleryId: string) =>
+  studioRequest<{ codes: DownloadCode[] }>(
+    `/galleries/${encodeURIComponent(galleryId)}/download-codes`,
+  );
+
+export const createDownloadCode = (galleryId: string, input: NewDownloadCode) =>
+  studioRequest<CreatedDownloadCode>(
+    `/galleries/${encodeURIComponent(galleryId)}/download-codes`,
+    { method: "POST", body: input },
+  );
+
+export const revokeDownloadCode = (codeId: string) =>
+  studioRequest<{ revoked: true; galleryId: string }>(
+    `/download-codes/${encodeURIComponent(codeId)}/revoke`,
+    { method: "POST", body: {} },
+  );
+
+export const listAppointments = (from: string, to: string) =>
+  studioRequest<{ appointments: Appointment[]; types: AppointmentType[] }>("/appointments", {
+    query: { from, to },
+  });
+
+export const createAppointment = (input: AppointmentInput) =>
+  studioRequest<{ id: string; noticeHeld: boolean; depositFailed: boolean }>("/appointments", {
+    method: "POST",
+    body: input,
+  });
+
+export const updateAppointment = (id: string, input: AppointmentInput) =>
+  studioRequest<{ id: string; noticeHeld: boolean }>(`/appointments/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: input,
+  });
+
+/**
+ * Edición parcial (`PATCH`, nayra #74): solo los campos presentes cambian y
+ * `null` vacía los opcionales. Usarla solo si `supportsPartialEdit`.
+ */
+export const patchAppointment = (id: string, body: Record<string, unknown>) =>
+  studioRequest<{ id: string; noticeHeld: boolean }>(`/appointments/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });
+
+export const cancelAppointment = (
+  id: string,
+  body: { sendEmail: boolean; sendWhatsApp: boolean; whenLabel?: string },
+) =>
+  studioRequest<{ id: string; noticeHeld: boolean }>(
+    `/appointments/${encodeURIComponent(id)}/cancel`,
+    { method: "POST", body },
+  );
+
+export const listAppointmentTypes = () =>
+  studioRequest<{ types: AppointmentType[] }>("/appointment-types");
+
+export const createAppointmentType = (input: { name: string; color: string; position?: number }) =>
+  studioRequest<{ type: AppointmentType }>("/appointment-types", { method: "POST", body: input });
+
+export const updateAppointmentType = (
+  id: string,
+  input: Partial<{ name: string; color: string; position: number }>,
+) =>
+  studioRequest<{ type: AppointmentType }>(`/appointment-types/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: input,
+  });
+
+export const deleteAppointmentType = (id: string) =>
+  studioRequest<{ deleted: true }>(`/appointment-types/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+
+export const registerDevice = (input: {
+  expoPushToken: string;
+  platform: "ios" | "android";
+  appVersion: string;
+  locale: string;
+  installationId: string;
+}) => studioRequest<{ id: string; created: boolean }>("/devices", { method: "POST", body: input });
+
+export const unregisterDevice = (expoPushToken: string) =>
+  studioRequest<{ removed: number }>("/devices", { method: "DELETE", body: { expoPushToken } });
+
+export const getNotificationPreferences = () =>
+  studioRequest<{ preferences: NotificationPreferences; studioTimezone: string }>(
+    "/notification-preferences",
+  );
+
+export const updateNotificationPreferences = (patch: PreferencesPatch) =>
+  studioRequest<{ preferences: NotificationPreferences; studioTimezone: string }>(
+    "/notification-preferences",
+    { method: "PUT", body: patch },
+  );

@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSFaceIDUsageDescription": "Nayra usa Face ID para desbloquear tu estudio si activas el bloqueo en Ajustes."
+  }
+}

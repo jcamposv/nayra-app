@@ -6,6 +6,8 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import "@/lib/i18n";
+import { useNotificationRouting } from "@/lib/studio/notification-routing";
+import { StudioProvider } from "@/lib/studio/studio-context";
 import { colors, FONT_SOURCES } from "@/lib/theme";
 
 // El splash nativo sigue arriba hasta que cargan las tipografías: sin esto
@@ -14,6 +16,7 @@ void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(FONT_SOURCES);
+  useNotificationRouting();
 
   useEffect(() => {
     if (error) console.error("No se pudieron cargar las tipografías", error);
@@ -26,15 +29,18 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.canvas },
-          // Native stack: la navegación la maneja el sistema, no JS.
-          animation: "slide_from_right",
-        }}
-      />
+      {/* Sesión del fotógrafo. El modo cliente no la usa: sigue sin cuenta. */}
+      <StudioProvider>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.canvas },
+            // Native stack: la navegación la maneja el sistema, no JS.
+            animation: "slide_from_right",
+          }}
+        />
+      </StudioProvider>
     </SafeAreaProvider>
   );
 }

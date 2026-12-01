@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSFaceIDUsageDescription": "Nayra uses Face ID to unlock your studio if you turn on the lock in Settings."
+  }
+}
