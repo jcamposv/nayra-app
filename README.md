@@ -96,10 +96,20 @@ Variables (`.env.example`): `EXPO_PUBLIC_SUPABASE_URL` y
 Sin ellas el modo cliente funciona igual y el login del fotógrafo lo explica.
 Para builds y OTA tienen que estar en las variables de EAS de cada entorno.
 
-**Push en Android** necesita FCM: `google-services.json` en
-`android.googleServicesFile` y la clave de cuenta de servicio FCM V1 subida a
-EAS (`eas credentials`). **En iOS** EAS configura la clave de APNs al hacer el
+**Push en Android** necesita FCM. `app.config.js` pone
+`android.googleServicesFile` solo si el archivo existe: en EAS sale de la
+variable de archivo `GOOGLE_SERVICES_JSON` y en local de
+`./google-services.json` (ignorado por git: trae la API key de Firebase y los
+escáneres de secretos la marcan, aunque esté restringida al paquete). Además
+hay que subir la clave de cuenta de servicio FCM V1 en `eas credentials`.
+Sin el archivo el build funciona y Ajustes dice que los avisos de Android aún
+no están disponibles. **En iOS** EAS configura la clave de APNs al hacer el
 build.
+
+```bash
+eas env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json \
+  --visibility sensitive --environment preview --environment production
+```
 
 ## Pruebas
 

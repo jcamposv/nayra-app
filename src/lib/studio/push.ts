@@ -38,12 +38,33 @@ if (supported) {
   });
 }
 
-export type PushStatus = "granted" | "denied" | "undetermined" | "unsupported";
+/**
+ * `unavailable`: build de Android sin FCM (`google-services.json`), así que
+ * no hay token posible. `token_in_use` y `failed`: hay permiso pero el
+ * registro no salió; se recuerda para que Ajustes lo siga mostrando.
+ */
+export type PushStatus =
+  | "granted"
+  | "denied"
+  | "undetermined"
+  | "unsupported"
+  | "unavailable"
+  | "token_in_use"
+  | "failed";
+
+let lastProblem: "token_in_use" | "failed" | null = null;
+
+function androidPushConfigured(): boolean {
+  const extra = Constants.expoConfig?.extra as { androidPushConfigured?: boolean } | undefined;
+  return extra?.androidPushConfigured === true;
+}
 
 export async function getPushStatus(): Promise<PushStatus> {
   if (!supported || !Device.isDevice) return "unsupported";
+  if (Platform.OS === "android" && !androidPushConfigured()) return "unavailable";
   const { status } = await Notifications.getPermissionsAsync();
-  return status === "granted" ? "granted" : status === "denied" ? "denied" : "undetermined";
+  if (status === "granted") return lastProblem ?? "granted";
+  return status === "denied" ? "denied" : "undetermined";
 }
 
 /** Los avisos del servidor van al canal `default`: en Android hay que crearlo. */
@@ -74,13 +95,23 @@ async function installationId(): Promise<string> {
   return created;
 }
 
-export type SyncResult = "registered" | "skipped" | "token_in_use";
+export type SyncResult = "registered" | "skipped" | "token_in_use" | "failed";
 
 /** Registra el token si ya hay permiso. No pide nada. */
 export async function syncPushDevice(): Promise<SyncResult> {
-  if ((await getPushStatus()) !== "granted") return "skipped";
+  const status = await getPushStatus();
+  if (status !== "granted" && status !== "token_in_use" && status !== "failed") return "skipped";
   await ensureChannel();
-  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: projectId() });
+  let token: string;
+  try {
+    token = (await Notifications.getExpoPushTokenAsync({ projectId: projectId() })).data;
+  } catch (cause) {
+    // Sin token no hay avisos: se registra el fallo para que Ajustes lo diga
+    // en vez de dar por activados unos avisos que nunca llegarán.
+    console.error("No se pudo obtener el token de push", cause);
+    lastProblem = "failed";
+    return "failed";
+  }
   try {
     await registerDevice({
       expoPushToken: token,
@@ -95,22 +126,26 @@ export async function syncPushDevice(): Promise<SyncResult> {
     // cierre sesión; Ajustes lo explica.
     if (cause instanceof StudioApiError && cause.reason === "token_in_use") {
       console.warn("El token de push pertenece a otra cuenta");
+      lastProblem = "token_in_use";
       return "token_in_use";
     }
     throw cause;
   }
+  lastProblem = null;
   await SecureStore.setItemAsync(TOKEN_KEY, token);
   return "registered";
 }
 
 /** Pide el permiso del sistema y, si lo dan, registra el teléfono. */
-export async function enablePush(): Promise<PushStatus | "token_in_use"> {
+export async function enablePush(): Promise<PushStatus> {
   if (!supported || !Device.isDevice) return "unsupported";
+  if (Platform.OS === "android" && !androidPushConfigured()) return "unavailable";
   await SecureStore.setItemAsync(ASKED_KEY, "1");
   await ensureChannel();
   const { status } = await Notifications.requestPermissionsAsync();
   if (status !== "granted") return status === "denied" ? "denied" : "undetermined";
-  return (await syncPushDevice()) === "token_in_use" ? "token_in_use" : "granted";
+  const result = await syncPushDevice();
+  return result === "registered" || result === "skipped" ? "granted" : result;
 }
 
 /** Si ya se mostró la invitación (aceptada o no): no se insiste. */

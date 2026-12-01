@@ -48,7 +48,7 @@ const KINDS: Kind[] = [
 
 /** Estado del permiso de avisos del sistema; se relee al volver a la app. */
 function usePushStatus() {
-  const [status, setStatus] = useState<PushStatus | "token_in_use" | null>(null);
+  const [status, setStatus] = useState<PushStatus | null>(null);
   const refresh = useCallback(() => {
     getPushStatus()
       .then(setStatus)
@@ -151,6 +151,19 @@ export default function StudioSettingsScreen() {
       />
     ) : pushStatus === "token_in_use" ? (
       <Notice text={t("studio.push.tokenInUse")} />
+    ) : pushStatus === "unavailable" ? (
+      <Notice text={t("studio.push.unavailable")} />
+    ) : pushStatus === "failed" ? (
+      <ActionRow
+        icon={BellRing}
+        label={t("studio.push.failedTitle")}
+        hint={t("studio.push.failedHint")}
+        onPress={() => {
+          enablePush()
+            .then(setPushStatus)
+            .catch((cause) => console.warn("No se pudieron activar los avisos", cause));
+        }}
+      />
     ) : pushStatus === "unsupported" ? (
       <InfoRow label={t("studio.push.status")} value={t("studio.push.unsupported")} />
     ) : (

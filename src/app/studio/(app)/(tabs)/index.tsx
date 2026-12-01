@@ -29,19 +29,39 @@ function PushInvite() {
   const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
+  // Lo que salió mal al activar: se dice en la misma tarjeta, no en silencio.
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     void (async () => {
       const [status, seen] = await Promise.all([getPushStatus(), pushInviteSeen()]);
-      if (active) setVisible(status === "undetermined" && !seen);
+      if (!active) return;
+      if (status === "token_in_use") {
+        setProblem(t("studio.push.tokenInUse"));
+        setVisible(true);
+      } else if (status === "failed") {
+        setProblem(t("studio.push.failedHint"));
+        setVisible(true);
+      } else {
+        setVisible(status === "undetermined" && !seen);
+      }
     })().catch((cause) => console.warn("No se pudo leer el permiso de avisos", cause));
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   if (!visible) return null;
+
+  if (problem) {
+    return (
+      <View style={styles.invite}>
+        <Notice text={problem} />
+        <Button label={t("studio.common.close")} variant="ghost" onPress={() => setVisible(false)} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.invite}>
@@ -54,11 +74,17 @@ function PushInvite() {
           onPress={() => {
             setPending(true);
             enablePush()
-              .catch((cause) => console.warn("No se pudieron activar los avisos", cause))
-              .finally(() => {
-                setPending(false);
-                setVisible(false);
-              });
+              .then((status) => {
+                if (status === "token_in_use") setProblem(t("studio.push.tokenInUse"));
+                else if (status === "failed") setProblem(t("studio.push.failedHint"));
+                else if (status === "unavailable") setProblem(t("studio.push.unavailable"));
+                else setVisible(false);
+              })
+              .catch((cause) => {
+                console.error("No se pudieron activar los avisos", cause);
+                setProblem(t("studio.push.failedHint"));
+              })
+              .finally(() => setPending(false));
           }}
           style={styles.flex}
         />
