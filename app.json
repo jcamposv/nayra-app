@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nayra",
     "slug": "nayra-app",
-    "version": "1.0.4",
+    "version": "1.1.0",
     "orientation": "portrait",
     "scheme": "nayra",
     "userInterfaceStyle": "light",
@@ -51,7 +51,10 @@
           ]
         }
       ],
-      "permissions": [],
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.USE_BIOMETRIC"
+      ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_MEDIA_IMAGES"
@@ -61,6 +64,13 @@
       "expo-router",
       "expo-secure-store",
       "expo-localization",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Nayra usa Face ID para desbloquear tu estudio si activas el bloqueo en Ajustes."
+        }
+      ],
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
