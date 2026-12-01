@@ -78,3 +78,24 @@ export const fontSize = {
 
 /** Titulares de serif: -0.01em del diseño, en puntos. */
 export const serifTracking = (size: number) => -0.01 * size;
+
+/**
+ * Colores para los tipos de cita. Sin verde, y sin el vino ni el ámbar de la
+ * marca, que tienen uso semántico (favoritas y estado). Todos llegan a 3:1
+ * sobre blanco para que la barra de color se distinga.
+ */
+export const APPOINTMENT_COLORS = [
+  "#131313",
+  "#5e5e5c",
+  "#1f3a5f",
+  "#3b6ea5",
+  "#5b4a8b",
+  "#8e4d8a",
+  "#4f5d75",
+  "#a0522d",
+  "#7a6a53",
+  "#2f6f8f",
+] as const;
+
+/** Tipo sin color asignado o cita sin tipo. */
+export const NEUTRAL_TYPE_COLOR = "#8a8a87";

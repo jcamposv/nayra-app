@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
+
+import { StudioApiError } from "@/api/studio";
+import { errorMessageKey } from "@/lib/studio/errors";
+
+type State<T> = { key: string | null; data: T | null; error: Error | null };
+
+/**
+ * Carga de una pantalla: datos, error y recarga. `key` identifica lo que se
+ * pide (el id de la galería, el rango de fechas): al cambiar, se vuelve a
+ * cargar. Sin caché global a propósito: el fotógrafo quiere el dato fresco
+ * (¿ya eligió mi cliente?).
+ */
+export function useResource<T>(load: () => Promise<T>, key: string) {
+  const [state, setState] = useState<State<T>>({ key: null, data: null, error: null });
+  const [refreshing, setRefreshing] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const loadRef = useRef(load);
+  const keyRef = useRef(key);
+
+  useEffect(() => {
+    loadRef.current = load;
+    keyRef.current = key;
+  });
+
+  useEffect(() => {
+    let active = true;
+    loadRef
+      .current()
+      .then((data) => {
+        if (active) setState({ key, data, error: null });
+      })
+      .catch((error: Error) => {
+        if (!(error instanceof StudioApiError)) console.error(error);
+        if (active) setState({ key, data: null, error });
+      });
+    return () => {
+      active = false;
+    };
+  }, [key, nonce]);
+
+  /** Vuelve a cargar mostrando el estado de carga. */
+  const reload = useCallback(() => {
+    setState((prev) => ({ ...prev, key: null }));
+    setNonce((n) => n + 1);
+  }, []);
+
+  /** Recarga sin vaciar la pantalla (tirar para refrescar, volver de editar). */
+  const refresh = useCallback(async () => {
+    const requested = keyRef.current;
+    setRefreshing(true);
+    try {
+      const data = await loadRef.current();
+      if (keyRef.current === requested) setState({ key: requested, data, error: null });
+    } catch (error) {
+      if (!(error instanceof StudioApiError)) console.error(error);
+      if (keyRef.current === requested) setState((prev) => ({ ...prev, error: error as Error }));
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  const setData = useCallback((action: SetStateAction<T | null>) => {
+    setState((prev) => ({
+      ...prev,
+      data: typeof action === "function" ? (action as (prev: T | null) => T | null)(prev.data) : action,
+    }));
+  }, []);
+
+  const loading = state.key !== key;
+  return {
+    data: loading ? null : state.data,
+    setData,
+    error: loading ? null : state.error,
+    loading,
+    refreshing,
+    reload,
+    refresh,
+  };
+}
+
+/** Texto de un error de la API (o genérico). */
+export function useErrorText() {
+  const { t } = useTranslation();
+  return useCallback(
+    (error: unknown) =>
+      error instanceof StudioApiError
+        ? t(errorMessageKey(error.code, error.reason))
+        : t("errors.generic"),
+    [t],
+  );
+}
