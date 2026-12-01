@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -40,7 +40,6 @@ const ERRORS: Record<string, string> = {
   code_expired: "download.errors.expired",
   code_exhausted: "download.errors.exhausted",
   code_revoked: "download.errors.revokedError",
-  needs_selection: "download.errors.needsSelection",
   no_photos: "download.errors.noPhotos",
   too_many_attempts: "download.errors.tooManyAttempts",
   offline: "errors.offline",
@@ -48,6 +47,15 @@ const ERRORS: Record<string, string> = {
 
 /** Margen para renovar antes de que la URL firmada (15 min) venza en camino. */
 const REFRESH_MARGIN_MS = 60_000;
+
+/**
+ * Código de favoritas cuya selección el cliente aún no ENVIÓ: no es un error
+ * del código sino un paso pendiente, así que lleva su propio aviso y una
+ * acción hacia las favoritas en vez de un texto rojo.
+ */
+function isNeedsSelection(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.code === "needs_selection";
+}
 
 const COLUMNS = 3;
 const GRID_GAP = spacing.sm;
@@ -61,6 +69,7 @@ export default function DownloadScreen() {
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSelection, setNeedsSelection] = useState(false);
   const [items, setItems] = useState<DownloadItem[] | null>(null);
   const [zipUrl, setZipUrl] = useState<string | null>(null);
   const [grant, setGrant] = useState<string | null>(null);
@@ -91,15 +100,24 @@ export default function DownloadScreen() {
     setExpiresAt(links.expiresAt ? Date.parse(links.expiresAt) : null);
   }, []);
 
+  // Refresco en vuelo: dos toques con enlaces por vencer comparten la misma
+  // petición en vez de lanzar refrescos concurrentes.
+  const refreshing = useRef<Promise<Downloads> | null>(null);
+
   const onRedeem = useCallback(async () => {
     if (!session) return;
     setPending(true);
     setError(null);
+    setNeedsSelection(false);
     try {
       const result = await redeemDownloadCode(session.token, code);
       applyLinks(result);
       setGrant(result.grant ?? null);
     } catch (cause) {
+      if (isNeedsSelection(cause)) {
+        setNeedsSelection(true);
+        return;
+      }
       const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
       setError(t(key ?? "errors.generic"));
     } finally {
@@ -121,10 +139,28 @@ export default function DownloadScreen() {
         expiresAt === null || Date.now() > expiresAt - REFRESH_MARGIN_MS;
       if (stale && session && grant) {
         try {
-          const fresh = await refreshDownloads(session.token, grant);
+          if (!refreshing.current) {
+            refreshing.current = refreshDownloads(session.token, grant).finally(
+              () => {
+                refreshing.current = null;
+              },
+            );
+          }
+          const fresh = await refreshing.current;
           applyLinks(fresh);
           links = fresh;
         } catch (cause) {
+          // El grant sigue siendo válido pero el backend ya no entrega nada
+          // hasta que se envíe la selección: se vuelve al formulario con el
+          // aviso en vez de dejar enlaces viejos en pantalla.
+          if (isNeedsSelection(cause)) {
+            setItems(null);
+            setZipUrl(null);
+            setExpiresAt(null);
+            setGrant(null);
+            setNeedsSelection(true);
+            return;
+          }
           const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
           setError(t(key ?? "errors.generic"));
           return;
@@ -310,6 +346,7 @@ export default function DownloadScreen() {
                 onChangeText={(value) => {
                   setCode(value.toUpperCase());
                   setError(null);
+                  setNeedsSelection(false);
                 }}
                 placeholder={t("download.placeholder")}
                 placeholderTextColor={colors.muted}
@@ -326,6 +363,19 @@ export default function DownloadScreen() {
                 </Text>
               ) : null}
             </View>
+
+            {needsSelection ? (
+              <View style={styles.notice} accessibilityRole="alert">
+                <Text style={styles.noticeText}>
+                  {t("download.needsSelection.message")}
+                </Text>
+                <Button
+                  variant="ghost"
+                  label={t("download.needsSelection.action")}
+                  onPress={() => router.dismissTo("/gallery")}
+                />
+              </View>
+            ) : null}
 
             <Button
               label={pending ? t("download.redeeming") : t("download.redeem")}
@@ -400,6 +450,19 @@ const styles = StyleSheet.create({
     lineHeight: 54,
     borderColor: colors.border,
     overflow: "hidden",
+  },
+  notice: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  noticeText: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.sm,
+    lineHeight: 22,
+    color: colors.foreground,
   },
   inputError: { borderColor: colors.destructive },
   error: {

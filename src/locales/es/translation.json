@@ -70,13 +70,16 @@
     "toggle": "Tengo un código",
     "close": "Cerrar",
     "readyHint": "Toca una foto para guardarla. Si los enlaces se vencen, se renuevan solos.",
+    "needsSelection": {
+      "message": "Aún no has enviado tus favoritas. Elige tus fotos favoritas y envía tu selección; después podrás descargarlas con tu código.",
+      "action": "Ir a mis favoritas"
+    },
     "errors": {
       "invalid": "El código no es válido.",
       "expired": "Este código venció. Pídele uno nuevo a tu fotógrafo.",
       "exhausted": "Este código ya alcanzó su límite de usos.",
       "revokedError": "Este código fue revocado.",
       "tooManyAttempts": "Demasiados intentos. Espera unos minutos e intenta de nuevo.",
-      "needsSelection": "Primero elige tus favoritas y envía tu selección. Después canjea tu código de descarga.",
       "noPhotos": "No hay fotos para descargar en esta galería."
     },
     "label": "Código de descarga"
