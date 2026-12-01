@@ -45,22 +45,34 @@ export function useProtectionAvailable(): boolean | null {
 }
 
 /**
- * Activa las capas mientras el componente esté montado. Va en el layout de
- * `gallery/`, no en el raíz: la pantalla del código no necesita protección y
- * acotarlo hace evidente en el código qué está protegido.
+ * Activa las capas mientras el componente esté montado y `enabled` sea
+ * verdadero. Va en el layout de `gallery/`, no en el raíz: la pantalla del
+ * código no necesita protección y acotarlo hace evidente en el código qué
+ * está protegido.
+ *
+ * `enabled` existe porque la galería puede seguir montada debajo de otra
+ * pantalla: si desde ella se entra al modo fotógrafo (menú → Tus galerías →
+ * Soy fotógrafo, o tocando un aviso), el estudio no debe heredar el bloqueo.
+ * Lo decide la ruta actual, no el camino por el que se llegó.
  */
-export function useCaptureProtection(onScreenshot?: () => void): void {
-  ScreenCapture.usePreventScreenCapture(KEY);
+export function useCaptureProtection(onScreenshot?: () => void, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    void ScreenCapture.preventScreenCaptureAsync(KEY);
+    return () => {
+      void ScreenCapture.allowScreenCaptureAsync(KEY);
+    };
+  }, [enabled]);
 
   // La vista previa del conmutador de apps es una captura que hace el propio
   // sistema; en iOS se desenfoca aparte.
   useEffect(() => {
-    if (Platform.OS !== "ios") return;
+    if (Platform.OS !== "ios" || !enabled) return;
     void ScreenCapture.enableAppSwitcherProtectionAsync();
     return () => {
       void ScreenCapture.disableAppSwitcherProtectionAsync();
     };
-  }, []);
+  }, [enabled]);
 
   // Red de seguridad: cubre iOS 12 y cualquier dispositivo donde el bloqueo
   // falle en silencio. Si llega a ocurrir, al menos se sabe y se avisa.
@@ -73,6 +85,6 @@ export function useCaptureProtection(onScreenshot?: () => void): void {
   // merge lo reinyecta. No se pierde nada: en Android FLAG_SECURE ya bloquea
   // la captura de raíz, así que no hay nada que detectar.
   ScreenCapture.useScreenshotListener(() => {
-    onScreenshot?.();
+    if (enabled) onScreenshot?.();
   });
 }
