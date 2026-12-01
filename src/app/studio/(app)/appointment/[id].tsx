@@ -7,6 +7,7 @@ import { X } from "lucide-react-native";
 import {
   cancelAppointment,
   createAppointment,
+  patchAppointment,
   StudioApiError,
   updateAppointment,
   type AppointmentInput,
@@ -24,10 +25,18 @@ import {
   ToggleRow,
 } from "@/components/studio/ui";
 import { recallAppointment, recallTypes } from "@/lib/studio/appointment-cache";
+import {
+  appointmentPatch,
+  movesAppointment,
+  optionalText,
+  supportsPartialEdit,
+  type AppointmentFields,
+} from "@/lib/studio/appointment-patch";
 import { formatDayLong, formatMoney } from "@/lib/studio/format";
 import { centsToInput, parseAmountToCents } from "@/lib/studio/money";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
+  addDays,
   dateKeyInZone,
   formatMinutes,
   isDateKey,
@@ -75,6 +84,7 @@ export default function StudioAppointmentScreen() {
   const [clientEmail, setClientEmail] = useState(existing?.clientEmail ?? "");
   const [clientPhone, setClientPhone] = useState(existing?.clientPhone ?? "");
   const [location, setLocation] = useState(existing?.location ?? "");
+  const [mapsUrl, setMapsUrl] = useState(existing?.mapsUrl ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null));
   const [deposit, setDeposit] = useState("");
@@ -92,10 +102,15 @@ export default function StudioAppointmentScreen() {
 
   const whenLabel = `${formatDayLong(day)}, ${formatMinutes(start)}`;
 
+  // Si el fin es antes que el inicio, la cita termina al día siguiente.
+  const endsNextDay = end < start;
+
   const submit = useCallback(async () => {
     const errors: Record<string, string> = {};
     if (title.trim().length < 2) errors.title = t("studio.appointment.errors.title");
-    if (end <= start) errors.end = t("studio.appointment.errors.end");
+    if (end === start) errors.end = t("studio.appointment.errors.end");
+    const maps = optionalText(mapsUrl);
+    if (maps !== null && !/^https:\/\//i.test(maps)) errors.mapsUrl = t("studio.appointment.errors.mapsUrl");
     const priceCents = finance ? parseAmountToCents(price) : null;
     const depositCents = finance && isNew ? parseAmountToCents(deposit) : null;
     if (Number.isNaN(priceCents)) errors.price = t("studio.appointment.errors.amount");
@@ -103,16 +118,33 @@ export default function StudioAppointmentScreen() {
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
+    const startsAt = zonedTimeToUtc(day, start, timeZone).toISOString();
+    const endsAt = zonedTimeToUtc(end > start ? day : addDays(day, 1), end, timeZone).toISOString();
+    const fields: Partial<AppointmentFields> = {
+      title: title.trim(),
+      startsAt,
+      endsAt,
+      typeId,
+      clientName: optionalText(clientName),
+      clientEmail: optionalText(clientEmail),
+      clientPhone: optionalText(clientPhone),
+      location: optionalText(location),
+      mapsUrl: maps,
+      notes: optionalText(notes),
+      ...(finance ? { priceCents } : {}),
+    };
+
     const input: AppointmentInput = {
       title: title.trim(),
-      startsAt: zonedTimeToUtc(day, start, timeZone).toISOString(),
-      endsAt: zonedTimeToUtc(day, end, timeZone).toISOString(),
+      startsAt,
+      endsAt,
       typeId,
-      clientName: clientName.trim() || undefined,
-      clientEmail: clientEmail.trim() || undefined,
-      clientPhone: clientPhone.trim() || undefined,
-      location: location.trim() || undefined,
-      notes: notes.trim() || undefined,
+      clientName: fields.clientName ?? undefined,
+      clientEmail: fields.clientEmail ?? undefined,
+      clientPhone: fields.clientPhone ?? undefined,
+      location: fields.location ?? undefined,
+      mapsUrl: maps ?? undefined,
+      notes: fields.notes ?? undefined,
       whenLabel,
       sendEmail,
       sendWhatsApp,
@@ -121,10 +153,45 @@ export default function StudioAppointmentScreen() {
       ...(finance && isNew ? { depositCents } : {}),
     };
 
+    /**
+     * Editar. Con el backend nuevo (trae `mapsUrl`) va un `PATCH` con solo lo
+     * que cambió, y `whenLabel` solo si se movió la cita. Con el anterior,
+     * cuyo `PUT` reemplaza la cita entera, se manda completa como antes.
+     */
+    const save = async () => {
+      if (isNew) return createAppointment(input);
+      if (!existing || !supportsPartialEdit(existing)) {
+        const { mapsUrl: _legacy, ...full } = input;
+        return updateAppointment(id, full);
+      }
+      const before: AppointmentFields = {
+        title: existing.title,
+        startsAt: existing.startsAt,
+        endsAt: existing.endsAt,
+        typeId: existing.typeId,
+        clientName: existing.clientName,
+        clientEmail: existing.clientEmail,
+        clientPhone: existing.clientPhone,
+        location: existing.location,
+        mapsUrl: existing.mapsUrl ?? null,
+        notes: existing.notes,
+        priceCents: existing.priceCents,
+      };
+      const patch = appointmentPatch(before, fields);
+      const notify = sendEmail || sendWhatsApp;
+      if (Object.keys(patch).length === 0 && !notify) return { id, noticeHeld: false };
+      return patchAppointment(id, {
+        ...patch,
+        sendEmail,
+        sendWhatsApp,
+        ...(movesAppointment(patch) ? { whenLabel } : {}),
+      });
+    };
+
     setPending(true);
     setError(null);
     try {
-      const result = isNew ? await createAppointment(input) : await updateAppointment(id, input);
+      const result = await save();
       const warnings = [
         result.noticeHeld ? t("studio.appointment.noticeHeld") : null,
         "depositFailed" in result && result.depositFailed ? t("studio.appointment.depositFailed") : null,
@@ -148,8 +215,8 @@ export default function StudioAppointmentScreen() {
     }
   }, [
     title, end, start, day, finance, price, deposit, isNew, timeZone, typeId, clientName,
-    clientEmail, clientPhone, location, notes, whenLabel, sendEmail, sendWhatsApp, id, t,
-    close, errorText,
+    clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
+    existing, t, close, errorText,
   ]);
 
   const cancel = useCallback(() => {
@@ -222,6 +289,9 @@ export default function StudioAppointmentScreen() {
                   onPress={() => setPicker("end")}
                 />
               </View>
+              {endsNextDay ? (
+                <Text style={styles.hint}>{t("studio.appointment.endsNextDay")}</Text>
+              ) : null}
               {fieldErrors.end || fieldErrors.endsAt ? (
                 <Text style={styles.error} accessibilityRole="alert">
                   {fieldErrors.end ?? fieldErrors.endsAt}
@@ -278,6 +348,16 @@ export default function StudioAppointmentScreen() {
           <Section title={t("studio.appointment.details")}>
             <View style={styles.pad}>
               <Field label={t("studio.appointment.location")} value={location} onChangeText={setLocation} />
+              <Field
+                label={t("studio.appointment.mapsUrl")}
+                value={mapsUrl}
+                onChangeText={setMapsUrl}
+                keyboardType="url"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="https://maps.app.goo.gl/…"
+                error={fieldErrors.mapsUrl}
+              />
               <Field label={t("studio.appointment.notes")} value={notes} onChangeText={setNotes} multiline />
               {finance ? (
                 <>
@@ -348,9 +428,9 @@ export default function StudioAppointmentScreen() {
         onClose={() => setPicker(null)}
         onChange={(minutes) => {
           // Mantiene la duración al mover el inicio.
-          const duration = Math.max(15, end - start);
+          const duration = (end - start + 24 * 60) % (24 * 60) || 60;
           setStart(minutes);
-          setEnd(Math.min(24 * 60 - 15, minutes + duration));
+          setEnd((minutes + duration) % (24 * 60));
         }}
       />
       <TimePickerSheet

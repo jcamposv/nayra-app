@@ -1,6 +1,13 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
+import { captureProtectedAt } from "../protection-route.ts";
+import {
+  appointmentPatch,
+  movesAppointment,
+  optionalText,
+  supportsPartialEdit,
+} from "./appointment-patch.ts";
 import { createChunkedStorage, CHUNK_SIZE, safeKey } from "./chunked-storage.ts";
 import { errorMessageKey, retryDelayMs } from "./errors.ts";
 import { centsToInput, parseAmountToCents } from "./money.ts";
@@ -211,5 +218,60 @@ describe("montos", () => {
     assert.equal(centsToInput(150_000), "1500");
     assert.equal(centsToInput(150_050), "1500.50");
     assert.equal(centsToInput(null), "");
+  });
+});
+
+describe("edición parcial de citas", () => {
+  const before = {
+    title: "Boda Ana",
+    startsAt: "2026-12-05T16:00:00+00:00",
+    endsAt: "2026-12-05T18:00:00+00:00",
+    typeId: "t1",
+    clientName: "Ana",
+    clientEmail: null,
+    clientPhone: "+52 55",
+    location: "Jardín",
+    mapsUrl: "https://maps.app.goo.gl/x",
+    notes: null,
+    priceCents: 150_000,
+  };
+
+  it("manda solo lo que cambió y null para lo vaciado", () => {
+    const patch = appointmentPatch(before, {
+      ...before,
+      startsAt: "2026-12-05T16:00:00.000Z",
+      title: "Boda Ana y Luis",
+      location: optionalText("  "),
+    });
+    assert.deepEqual(patch, { title: "Boda Ana y Luis", location: null });
+    assert.equal(movesAppointment(patch), false);
+  });
+
+  it("detecta que se movió la cita", () => {
+    const patch = appointmentPatch(before, { ...before, endsAt: "2026-12-05T19:00:00.000Z" });
+    assert.deepEqual(patch, { endsAt: "2026-12-05T19:00:00.000Z" });
+    assert.equal(movesAppointment(patch), true);
+  });
+
+  it("no toca campos que el formulario no manda", () => {
+    const { priceCents: _omit, ...withoutPrice } = before;
+    assert.deepEqual(appointmentPatch(before, withoutPrice), {});
+  });
+
+  it("reconoce el backend con edición parcial por mapsUrl", () => {
+    assert.equal(supportsPartialEdit({ id: "a", mapsUrl: null }), true);
+    assert.equal(supportsPartialEdit({ id: "a" }), false);
+  });
+});
+
+describe("captureProtectedAt", () => {
+  it("bloquea en el cliente y nunca en el estudio", () => {
+    assert.equal(captureProtectedAt("/gallery"), true);
+    assert.equal(captureProtectedAt("/gallery/abc"), true);
+    assert.equal(captureProtectedAt("/access"), true);
+    assert.equal(captureProtectedAt("/studio"), false);
+    assert.equal(captureProtectedAt("/studio/login"), false);
+    assert.equal(captureProtectedAt("/studio/gallery/x/selection"), false);
+    assert.equal(captureProtectedAt("/studios"), true);
   });
 });

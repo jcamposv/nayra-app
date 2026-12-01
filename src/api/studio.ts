@@ -231,6 +231,8 @@ export type Appointment = {
   startsAt: string;
   endsAt: string;
   location: string | null;
+  /** Solo lo trae el backend con edición parcial (nayra #74). */
+  mapsUrl?: string | null;
   notes: string | null;
   status: "scheduled" | "completed" | "cancelled";
   clientConfirmedAt: string | null;
@@ -249,6 +251,7 @@ export type AppointmentInput = {
   clientEmail?: string;
   clientPhone?: string;
   location?: string;
+  mapsUrl?: string;
   notes?: string;
   whenLabel?: string;
   priceCents?: number | null;
@@ -327,6 +330,16 @@ export const updateAppointment = (id: string, input: AppointmentInput) =>
   studioRequest<{ id: string; noticeHeld: boolean }>(`/appointments/${encodeURIComponent(id)}`, {
     method: "PUT",
     body: input,
+  });
+
+/**
+ * Edición parcial (`PATCH`, nayra #74): solo los campos presentes cambian y
+ * `null` vacía los opcionales. Usarla solo si `supportsPartialEdit`.
+ */
+export const patchAppointment = (id: string, body: Record<string, unknown>) =>
+  studioRequest<{ id: string; noticeHeld: boolean }>(`/appointments/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
   });
 
 export const cancelAppointment = (
