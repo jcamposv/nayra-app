@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -100,6 +100,10 @@ export default function DownloadScreen() {
     setExpiresAt(links.expiresAt ? Date.parse(links.expiresAt) : null);
   }, []);
 
+  // Refresco en vuelo: dos toques con enlaces por vencer comparten la misma
+  // petición en vez de lanzar refrescos concurrentes.
+  const refreshing = useRef<Promise<Downloads> | null>(null);
+
   const onRedeem = useCallback(async () => {
     if (!session) return;
     setPending(true);
@@ -135,7 +139,14 @@ export default function DownloadScreen() {
         expiresAt === null || Date.now() > expiresAt - REFRESH_MARGIN_MS;
       if (stale && session && grant) {
         try {
-          const fresh = await refreshDownloads(session.token, grant);
+          if (!refreshing.current) {
+            refreshing.current = refreshDownloads(session.token, grant).finally(
+              () => {
+                refreshing.current = null;
+              },
+            );
+          }
+          const fresh = await refreshing.current;
           applyLinks(fresh);
           links = fresh;
         } catch (cause) {
@@ -361,7 +372,7 @@ export default function DownloadScreen() {
                 <Button
                   variant="ghost"
                   label={t("download.needsSelection.action")}
-                  onPress={() => router.back()}
+                  onPress={() => router.dismissTo("/gallery")}
                 />
               </View>
             ) : null}
