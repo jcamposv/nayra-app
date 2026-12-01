@@ -361,7 +361,7 @@ export default function DownloadScreen() {
                 <Button
                   variant="ghost"
                   label={t("download.needsSelection.action")}
-                  onPress={() => router.replace("/gallery")}
+                  onPress={() => router.back()}
                 />
               </View>
             ) : null}
