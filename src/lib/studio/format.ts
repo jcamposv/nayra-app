@@ -49,9 +49,28 @@ export function formatDayLong(key: DateKey): string {
   return formatter({ weekday: "long", day: "numeric", month: "long" }, "UTC").format(keyDate(key));
 }
 
-/** «mar 1». */
-export function formatDayShort(key: DateKey): string {
-  return formatter({ weekday: "short", day: "numeric" }, "UTC").format(keyDate(key));
+/**
+ * Rango de días con el mes: «30 nov – 6 dic», «Nov 30 – Dec 6». Sin el mes,
+ * una semana entre dos meses («30 lun – 6 dom») era ambigua.
+ */
+export function formatDayRange(from: DateKey, to: DateKey): string {
+  const format = formatter({ day: "numeric", month: "short" }, "UTC");
+  const start = keyDate(from);
+  const end = keyDate(to);
+  // `formatRange` junta el mes cuando se repite («1–7 dic»). Hermes puede no
+  // tenerlo: se cae a las dos fechas completas.
+  if (typeof format.formatRange === "function") return format.formatRange(start, end);
+  return `${format.format(start)} – ${format.format(end)}`;
+}
+
+/**
+ * Una hora del día (minutos desde medianoche) en el formato del idioma:
+ * «14:30» o «2:30 PM». Igual que `formatTime`, para que el formulario de la
+ * cita y la lista no mezclen 24 y 12 horas.
+ */
+export function formatClock(minutes: number): string {
+  const date = new Date(Date.UTC(2026, 0, 1, Math.floor(minutes / 60), minutes % 60));
+  return formatter({ hour: "2-digit", minute: "2-digit" }, "UTC").format(date);
 }
 
 /** «diciembre de 2026». */

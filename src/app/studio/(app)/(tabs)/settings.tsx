@@ -28,13 +28,21 @@ import {
   biometricsAvailable,
   biometricsEnabled,
   setBiometricsEnabled,
+  useBiometricKind,
 } from "@/lib/studio/biometrics";
 import { enablePush, getPushStatus, type PushStatus } from "@/lib/studio/push";
 import { useStudio } from "@/lib/studio/studio-context";
+import { formatClock } from "@/lib/studio/format";
 import { formatMinutes, parseHHMM } from "@/lib/studio/tz";
 import { confirmAction } from "@/lib/studio/confirm";
 import { useErrorText, useResource } from "@/lib/studio/use-resource";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
+
+/** «22:00» guardado → hora en el formato del idioma («10:00 PM» en inglés). */
+function formatClockHHMM(value: string): string {
+  const minutes = parseHHMM(value);
+  return minutes === null ? value : formatClock(minutes);
+}
 
 type Kind = Exclude<keyof NotificationPreferences, "quietHours">;
 
@@ -74,6 +82,7 @@ export default function StudioSettingsScreen() {
   const [pushStatus, setPushStatus] = usePushStatus();
   const [bioAvailable, setBioAvailable] = useState(false);
   const [bioOn, setBioOn] = useState(false);
+  const biometric = useBiometricKind();
 
   useEffect(() => {
     let active = true;
@@ -135,6 +144,11 @@ export default function StudioSettingsScreen() {
     });
   }, [signOut, t]);
 
+  // Los ids de plan son de la base (`plans.id`); uno nuevo sin traducir se
+  // muestra con mayúscula inicial en vez de en crudo.
+  const planName = (id: string) =>
+    t(`studio.settings.plans.${id}`, { defaultValue: id.charAt(0).toUpperCase() + id.slice(1) });
+
   const preferences = prefs.data?.preferences;
   const quiet = preferences?.quietHours;
   const zone = quiet?.timezone ?? prefs.data?.studioTimezone ?? me?.studio.timezone ?? "";
@@ -187,7 +201,7 @@ export default function StudioSettingsScreen() {
           <Section title={t("studio.settings.account")}>
             <InfoRow label={t("studio.settings.studio")} value={me?.studio.name ?? ""} />
             <InfoRow label={t("studio.settings.email")} value={me?.user.email ?? ""} />
-            <InfoRow label={t("studio.settings.plan")} value={me?.plan.id ?? ""} />
+            <InfoRow label={t("studio.settings.plan")} value={me ? planName(me.plan.id) : ""} />
           </Section>
 
           <Section title={t("studio.settings.notifications")}>
@@ -223,12 +237,12 @@ export default function StudioSettingsScreen() {
                     <View style={styles.row}>
                       <PickerButton
                         label={t("studio.settings.quietStart")}
-                        value={quiet.start}
+                        value={formatClockHHMM(quiet.start)}
                         onPress={() => setPicker("start")}
                       />
                       <PickerButton
                         label={t("studio.settings.quietEnd")}
-                        value={quiet.end}
+                        value={formatClockHHMM(quiet.end)}
                         onPress={() => setPicker("end")}
                       />
                     </View>
@@ -243,7 +257,11 @@ export default function StudioSettingsScreen() {
           {bioAvailable ? (
             <Section title={t("studio.settings.security")}>
               <ToggleRow
-                label={t("studio.settings.biometrics")}
+                label={
+                  biometric === "generic"
+                    ? t("studio.settings.biometrics")
+                    : t(`studio.settings.biometricsBy.${biometric}`)
+                }
                 hint={t("studio.settings.biometricsHint")}
                 value={bioOn}
                 onChange={(value) => void toggleBiometrics(value)}

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
@@ -33,4 +34,37 @@ export async function authenticate(): Promise<boolean> {
     cancelLabel: i18n.t("studio.common.cancel"),
   });
   return result.success;
+}
+
+/**
+ * Qué biometría ofrece el teléfono, para decirlo con su nombre: «Face ID» en
+ * un iPhone con cara, «huella» en un Android solo con huella. Con varias (o
+ * sin saberlo) se usa el texto genérico.
+ */
+export type BiometricKind = "faceId" | "touchId" | "fingerprint" | "face" | "generic";
+
+export async function biometricKind(): Promise<BiometricKind> {
+  if (Platform.OS === "web") return "generic";
+  const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
+  const face = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+  const finger = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+  if (Platform.OS === "ios") return face ? "faceId" : finger ? "touchId" : "generic";
+  if (types.length !== 1) return "generic";
+  return face ? "face" : finger ? "fingerprint" : "generic";
+}
+
+export function useBiometricKind(): BiometricKind {
+  const [kind, setKind] = useState<BiometricKind>("generic");
+  useEffect(() => {
+    let active = true;
+    biometricKind()
+      .then((value) => {
+        if (active) setKind(value);
+      })
+      .catch((cause) => console.warn("No se pudo leer el tipo de biometría", cause));
+    return () => {
+      active = false;
+    };
+  }, []);
+  return kind;
 }

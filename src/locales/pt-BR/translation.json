@@ -56,7 +56,8 @@
     "photoCode": "Foto {{code}}",
     "selectedCodes": "Códigos das suas fotos",
     "selectedCodesHint": "Use-os para falar de uma foto com seu fotógrafo.",
-    "protected": "Galeria privada · protegida pela Nayra"
+    "protected": "Galeria privada · protegida pela Nayra",
+    "retry": "Tentar de novo"
   },
   "download": {
     "title": "Já tem seu código de download?",
@@ -161,6 +162,12 @@
     "lock": {
       "title": "A Nayra está bloqueada",
       "body": "Desbloqueie com seu rosto ou digital para ver seu estúdio.",
+      "bodyBy": {
+        "faceId": "Desbloqueie com o Face ID para ver seu estúdio.",
+        "touchId": "Desbloqueie com o Touch ID para ver seu estúdio.",
+        "fingerprint": "Desbloqueie com sua digital para ver seu estúdio.",
+        "face": "Desbloqueie com seu rosto para ver seu estúdio."
+      },
       "unlock": "Desbloquear",
       "prompt": "Desbloqueie seu estúdio Nayra"
     },
@@ -405,6 +412,13 @@
       "studio": "Estúdio",
       "email": "E-mail",
       "plan": "Plano",
+      "plans": {
+        "free": "Grátis",
+        "esencial": "Esencial",
+        "estudio": "Estudio",
+        "negocio": "Negocio",
+        "trial": "Teste"
+      },
       "notifications": "Avisos",
       "kinds": {
         "selectionSubmitted": "Seleção enviada",
@@ -425,7 +439,13 @@
       "quietStart": "Das",
       "quietEnd": "Até",
       "security": "Segurança",
-      "biometrics": "Bloquear com Face ID ou digital",
+      "biometrics": "Bloquear com digital ou rosto",
+      "biometricsBy": {
+        "faceId": "Bloquear com Face ID",
+        "touchId": "Bloquear com Touch ID",
+        "fingerprint": "Bloquear com digital",
+        "face": "Bloquear com o rosto"
+      },
       "biometricsHint": "Pedido ao abrir o app e ao voltar depois de um minuto.",
       "other": "Mais",
       "openClient": "Abrir uma galeria com código",

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
+import { router, useNavigation } from "expo-router";
 
 import { getMode } from "@/lib/mode";
 import { listSessions } from "@/lib/session";
@@ -18,6 +18,7 @@ import { colors } from "@/lib/theme";
  * - Sin nada guardado → la bienvenida con las dos entradas.
  */
 export default function BootScreen() {
+  const navigation = useNavigation();
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -26,7 +27,9 @@ export default function BootScreen() {
         hasStudioSession(),
         listSessions().catch(() => []),
       ]);
-      if (!active) return;
+      // Un enlace que llegó mientras se leía (la app recién abierta) ya
+      // navegó a su pantalla: el arranque no la pisa.
+      if (!active || !navigation.isFocused()) return;
       // Después de las lecturas: la respuesta del aviso llega en paralelo.
       const notificationRoute = takePendingNotificationRoute();
       if (studio && (notificationRoute || mode !== "client" || sessions.length === 0)) {
@@ -38,7 +41,7 @@ export default function BootScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [navigation]);
 
   return (
     <View style={styles.root}>
