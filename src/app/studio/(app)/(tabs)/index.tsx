@@ -105,7 +105,7 @@ function PushInvite() {
 /** Galerías con su actividad, de 50 en 50 por cursor. */
 export default function StudioGalleriesScreen() {
   const { t } = useTranslation();
-  const { me } = useStudio();
+  const { me, generation } = useStudio();
   const errorText = useErrorText();
   const [items, setItems] = useState<StudioGallery[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -174,6 +174,16 @@ export default function StudioGalleriesScreen() {
   useEffect(() => {
     void fetchFirst();
   }, [fetchFirst]);
+
+  // Abrió sin red: cuando el perfil vuelve a cargar, la lista también.
+  const seenGeneration = useRef(generation);
+  // Sin pasar por la carga: el error sigue a la vista hasta que llega la lista.
+  const failed = error !== null;
+  useEffect(() => {
+    if (seenGeneration.current === generation) return;
+    seenGeneration.current = generation;
+    if (failed) void fetchFirst();
+  }, [generation, failed, fetchFirst]);
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
 

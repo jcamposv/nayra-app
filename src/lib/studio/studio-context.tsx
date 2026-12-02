@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 import {
   createContext,
   useCallback,
@@ -30,10 +31,19 @@ type StudioState = {
   loadError: string | null;
   /** La sesión venció (refresh token inválido): el login lo explica. */
   expired: boolean;
+  /**
+   * Sube cada vez que el perfil carga bien. Las pantallas que quedaron en
+   * error (p. ej. sin red al abrir) lo miran para volver a cargar solas.
+   */
+  generation: number;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
 };
+
+/** Reintento del perfil sin red: 3 s, 6 s, 12 s… hasta 30 s. */
+const RETRY_BASE_MS = 3_000;
+const RETRY_MAX_MS = 30_000;
 
 const StudioContext = createContext<StudioState | null>(null);
 
@@ -49,17 +59,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [blocked, setBlocked] = useState<BlockReason | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [generation, setGeneration] = useState(0);
   const loading = useRef(false);
 
   const loadMe = useCallback(async () => {
     if (loading.current) return;
     loading.current = true;
-    setLoadError(null);
     try {
       const profile = await getMe();
       setMe(profile);
       setBlocked(null);
+      setLoadError(null);
       setStatus("ready");
+      setGeneration((n) => n + 1);
       void setMode("studio");
       // Cada arranque refresca el teléfono en el servidor (idioma, versión,
       // last_seen). Si falla, la app sigue: solo se pierden avisos.
@@ -163,9 +175,41 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     await loadMe();
   }, [loadMe]);
 
+  // Sin red (o con el servidor caído) el perfil se reintenta solo, sin
+  // pasar por la pantalla de carga: cada vez más espaciado y, además, al
+  // volver a la app. Al cargar, `generation` avisa a las pestañas.
+  useEffect(() => {
+    if (status !== "error") return;
+    let cancelled = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void loadMe().then(() => {
+          if (cancelled) return;
+          attempt += 1;
+          schedule();
+        });
+      }, Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt));
+    };
+    schedule();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      attempt = 0;
+      void loadMe();
+      schedule();
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [status, loadMe]);
+
   const value = useMemo<StudioState>(
-    () => ({ status, me, blocked, loadError, expired, signIn, signOut, reload }),
-    [status, me, blocked, loadError, expired, signIn, signOut, reload],
+    () => ({ status, me, blocked, loadError, expired, generation, signIn, signOut, reload }),
+    [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

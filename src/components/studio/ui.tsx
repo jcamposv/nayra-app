@@ -26,6 +26,9 @@ import { colors, fonts, fontSize, radius, serifTracking, spacing } from "@/lib/t
  * separadas por líneas de 1px, sin cajas ni sombras.
  */
 
+const TITLE_MAX_SCALE = 1.5;
+const SUBTITLE_MAX_SCALE = 2;
+
 type HeaderProps = {
   title: string;
   subtitle?: string | null;
@@ -53,10 +56,22 @@ export const ScreenHeader = memo(function ScreenHeader({ title, subtitle, back, 
         <View style={styles.headerSpacer} />
         {right}
       </View>
-      <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
+      {/* Con texto muy grande (AX3) el titular y el nombre del estudio
+          llenaban la primera pantalla y empujaban la lista fuera. Se topa
+          cuánto crecen; el contenido sigue escalando entero. */}
+      <Text
+        style={styles.title}
+        accessibilityRole="header"
+        numberOfLines={2}
+        maxFontSizeMultiplier={TITLE_MAX_SCALE}
+      >
         {title}
       </Text>
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      {subtitle ? (
+        <Text style={styles.subtitle} numberOfLines={2} maxFontSizeMultiplier={SUBTITLE_MAX_SCALE}>
+          {subtitle}
+        </Text>
+      ) : null}
     </View>
   );
 });
@@ -368,7 +383,15 @@ export const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  infoLabel: { fontFamily: fonts.sans, fontSize: fontSize.sm, color: colors.muted, flexShrink: 1 },
+  // La etiqueta no se encoge: con un valor largo se partía a media palabra
+  // («Studi / o»). El que se parte en líneas es el valor.
+  infoLabel: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.sm,
+    color: colors.muted,
+    flexShrink: 0,
+    maxWidth: "50%",
+  },
   infoValue: {
     fontFamily: fonts.sansSemibold,
     fontSize: fontSize.sm,

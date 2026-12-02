@@ -6,8 +6,8 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
 
 import { MonthGrid } from "@/components/studio/month-grid";
 import { IconButton } from "@/components/studio/ui";
-import { formatMonth } from "@/lib/studio/format";
-import { addMonths, formatMinutes, type DateKey } from "@/lib/studio/tz";
+import { formatClock, formatMonth } from "@/lib/studio/format";
+import { addMonths, type DateKey } from "@/lib/studio/tz";
 import { colors, fonts, fontSize, radius, serifTracking, spacing } from "@/lib/theme";
 
 /**
@@ -136,7 +136,7 @@ export function TimePickerSheet({
               style={({ pressed }) => [styles.slot, pressed && styles.slotPressed]}
             >
               <Text style={[styles.slotText, selected && styles.slotSelected]}>
-                {formatMinutes(item)}
+                {formatClock(item)}
               </Text>
             </Pressable>
           );

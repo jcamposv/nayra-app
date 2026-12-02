@@ -32,13 +32,12 @@ import {
   supportsPartialEdit,
   type AppointmentFields,
 } from "@/lib/studio/appointment-patch";
-import { formatDayLong, formatMoney } from "@/lib/studio/format";
+import { formatClock, formatDayLong, formatMoney } from "@/lib/studio/format";
 import { centsToInput, parseAmountToCents } from "@/lib/studio/money";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
   addDays,
   dateKeyInZone,
-  formatMinutes,
   isDateKey,
   minutesInZone,
   zonedTimeToUtc,
@@ -100,7 +99,7 @@ export default function StudioAppointmentScreen() {
     else router.replace("/studio/agenda");
   }, []);
 
-  const whenLabel = `${formatDayLong(day)}, ${formatMinutes(start)}`;
+  const whenLabel = `${formatDayLong(day)}, ${formatClock(start)}`;
 
   // Si el fin es antes que el inicio, la cita termina al día siguiente.
   const endsNextDay = end < start;
@@ -280,12 +279,12 @@ export default function StudioAppointmentScreen() {
               <View style={styles.row}>
                 <PickerButton
                   label={t("studio.appointment.start")}
-                  value={formatMinutes(start)}
+                  value={formatClock(start)}
                   onPress={() => setPicker("start")}
                 />
                 <PickerButton
                   label={t("studio.appointment.end")}
-                  value={formatMinutes(end)}
+                  value={formatClock(end)}
                   onPress={() => setPicker("end")}
                 />
               </View>

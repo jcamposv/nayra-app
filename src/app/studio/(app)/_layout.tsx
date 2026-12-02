@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import { Redirect, Stack } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import { useTranslation } from "react-i18next";
 
@@ -9,7 +9,7 @@ import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { LoadingState, MessageState } from "@/components/studio/ui";
-import { authenticate, biometricsEnabled } from "@/lib/studio/biometrics";
+import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 
@@ -101,6 +101,8 @@ export default function StudioAppLayout() {
   const { t } = useTranslation();
   const { status, blocked, loadError, reload, signOut } = useStudio();
   const { locked, unlock } = useBiometricLock();
+  const biometric = useBiometricKind();
+  const insets = useSafeAreaInsets();
 
   if (status === "signedOut") return <Redirect href="/studio/login" />;
 
@@ -130,7 +132,9 @@ export default function StudioAppLayout() {
         <Text style={styles.blockedTitle} accessibilityRole="header">
           {t("studio.lock.title")}
         </Text>
-        <Text style={styles.blockedBody}>{t("studio.lock.body")}</Text>
+        <Text style={styles.blockedBody}>
+          {biometric === "generic" ? t("studio.lock.body") : t(`studio.lock.bodyBy.${biometric}`)}
+        </Text>
         <View style={styles.blockedActions}>
           <Button label={t("studio.lock.unlock")} onPress={() => void unlock()} />
           <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />
@@ -141,9 +145,13 @@ export default function StudioAppLayout() {
 
   return (
     <View style={styles.root}>
-      {/* Con un estado encima, lo de abajo no se lee ni se toca. */}
+      {/* Con un estado encima, lo de abajo no se ve, no se lee ni se toca.
+          `display: none` y no solo `importantForAccessibility`: en Android
+          las pantallas del Stack nativo seguían en el árbol de
+          accesibilidad (TalkBack leía el estudio con la app bloqueada). Se
+          oculta sin desmontar para no perder la ruta pedida. */}
       <View
-        style={styles.root}
+        style={[styles.root, overlay ? styles.hidden : null]}
         importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
         aria-hidden={overlay ? true : undefined}
         pointerEvents={overlay ? "none" : "auto"}
@@ -160,6 +168,9 @@ export default function StudioAppLayout() {
           <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
         </Stack>
       </View>
+      {/* Fondo bajo la barra de estado: al hacer scroll, el contenido pasaba
+          por debajo del reloj y los iconos. */}
+      <View pointerEvents="none" style={[styles.statusBar, { height: insets.top }]} />
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
     </View>
   );
@@ -167,6 +178,8 @@ export default function StudioAppLayout() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
+  hidden: { display: "none" },
+  statusBar: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: colors.canvas },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.canvas },
   blocked: {
     flex: 1,

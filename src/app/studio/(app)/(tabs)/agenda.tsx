@@ -16,7 +16,7 @@ import {
   Segmented,
 } from "@/components/studio/ui";
 import { rememberAppointment, rememberTypes } from "@/lib/studio/appointment-cache";
-import { formatDayLong, formatDayShort, formatMonth } from "@/lib/studio/format";
+import { formatDayLong, formatDayRange, formatMonth } from "@/lib/studio/format";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
   addDays,
@@ -125,7 +125,7 @@ export default function StudioAgendaScreen() {
     view === "day"
       ? formatDayLong(anchor)
       : view === "week"
-        ? `${formatDayShort(days[0])} – ${formatDayShort(days[6])}`
+        ? formatDayRange(days[0], days[6])
         : formatMonth(anchor);
 
   const header = (

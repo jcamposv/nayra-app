@@ -126,7 +126,7 @@ export default function StudioCodesScreen() {
             />
           ) : (
             <View style={styles.list}>
-              {data.codes.map((code) => (
+              {activeFirst(data.codes).map((code) => (
                 <CodeRow
                   key={code.id}
                   code={code}
@@ -146,6 +146,15 @@ export default function StudioCodesScreen() {
       </ScrollView>
     </View>
   );
+}
+
+/**
+ * Activos arriba: con muchos revocados, el único activo quedaba al final y
+ * había que buscarlo para compartirlo o revocarlo. Dentro de cada grupo se
+ * respeta el orden del servidor.
+ */
+function activeFirst(codes: DownloadCode[]): DownloadCode[] {
+  return [...codes].sort((a, b) => Number(b.state === "active") - Number(a.state === "active"));
 }
 
 function CodeRow({

@@ -56,7 +56,8 @@
     "photoCode": "Photo {{code}}",
     "selectedCodes": "Your photo codes",
     "selectedCodesHint": "Use them to talk about a photo with your photographer.",
-    "protected": "Private gallery · protected by Nayra"
+    "protected": "Private gallery · protected by Nayra",
+    "retry": "Try again"
   },
   "download": {
     "title": "Do you have your download code?",
@@ -161,6 +162,12 @@
     "lock": {
       "title": "Nayra is locked",
       "body": "Unlock with your face or fingerprint to see your studio.",
+      "bodyBy": {
+        "faceId": "Unlock with Face ID to see your studio.",
+        "touchId": "Unlock with Touch ID to see your studio.",
+        "fingerprint": "Unlock with your fingerprint to see your studio.",
+        "face": "Unlock with your face to see your studio."
+      },
       "unlock": "Unlock",
       "prompt": "Unlock your Nayra studio"
     },
@@ -405,6 +412,13 @@
       "studio": "Studio",
       "email": "Email",
       "plan": "Plan",
+      "plans": {
+        "free": "Free",
+        "esencial": "Esencial",
+        "estudio": "Estudio",
+        "negocio": "Negocio",
+        "trial": "Trial"
+      },
       "notifications": "Notifications",
       "kinds": {
         "selectionSubmitted": "Selection sent",
@@ -425,7 +439,13 @@
       "quietStart": "From",
       "quietEnd": "Until",
       "security": "Security",
-      "biometrics": "Lock with Face ID or fingerprint",
+      "biometrics": "Lock with fingerprint or face",
+      "biometricsBy": {
+        "faceId": "Lock with Face ID",
+        "touchId": "Lock with Touch ID",
+        "fingerprint": "Lock with fingerprint",
+        "face": "Lock with face unlock"
+      },
       "biometricsHint": "Asked when opening the app and when coming back after a minute.",
       "other": "More",
       "openClient": "Open a gallery with a code",
