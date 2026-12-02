@@ -90,7 +90,8 @@
             "./assets/fonts/Geist-SemiBold.ttf"
           ]
         }
-      ]
+      ],
+      "./plugins/with-ios-scene-lifecycle"
     ],
     "experiments": {
       "typedRoutes": true,
