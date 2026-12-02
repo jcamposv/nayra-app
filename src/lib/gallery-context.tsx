@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 
 import {
@@ -48,6 +49,10 @@ const BATCH_MAX = 100;
  */
 const GENERATE_CONCURRENCY = 3;
 
+/** Reintento sin red: 3 s, 6 s, 12 s… hasta 30 s. */
+const RETRY_BASE_MS = 3_000;
+const RETRY_MAX_MS = 30_000;
+
 type Entry = { url: string; expiresAt: number; code?: string };
 
 type GalleryState = {
@@ -66,6 +71,8 @@ type GalleryState = {
   ) => Promise<"ok" | "limit_reached" | "already_submitted" | "error">;
   submit: () => Promise<boolean>;
   leave: () => Promise<void>;
+  /** Vuelve a pedir la galería tras un error (botón «Reintentar»). */
+  retry: () => void;
 };
 
 const GalleryContext = createContext<GalleryState | null>(null);
@@ -104,17 +111,21 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
 
   const loadedId = useRef<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** `silent`: reintento de fondo; la pantalla de error sigue hasta que cargue. */
+  const load = useCallback(async (silent = false) => {
     const stored = await getActiveSession();
     if (!stored) {
       router.replace("/access");
       return;
     }
     loadedId.current = stored.galleryId;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await fetchManifest(stored);
+      setError(null);
       tokenRef.current = result.session.token;
       setSession(result.session);
       setManifest(result.manifest);
@@ -160,6 +171,40 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       };
     }, [load]),
   );
+
+  // Sin red al abrir: se reintenta solo, cada vez más espaciado, y al volver
+  // a la app. Así, cuando vuelve la conexión, la galería aparece sin
+  // cerrar la app.
+  useEffect(() => {
+    if (!error) return;
+    let cancelled = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void load(true).then(() => {
+          if (cancelled) return;
+          attempt += 1;
+          schedule();
+        });
+      }, Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt));
+    };
+    schedule();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      attempt = 0;
+      void load(true);
+      schedule();
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [error, load]);
+
+  const retry = useCallback(() => void load(), [load]);
 
 
   const flush = useCallback(async () => {
@@ -358,6 +403,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       toggle,
       submit,
       leave,
+      retry,
     }),
     [
       session,
@@ -371,6 +417,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       toggle,
       submit,
       leave,
+      retry,
     ],
   );
 

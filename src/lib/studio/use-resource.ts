@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { StudioApiError } from "@/api/studio";
 import { errorMessageKey } from "@/lib/studio/errors";
+import { useStudio } from "@/lib/studio/studio-context";
 
 type State<T> = { key: string | null; data: T | null; error: Error | null };
 
@@ -11,6 +12,9 @@ type State<T> = { key: string | null; data: T | null; error: Error | null };
  * pide (el id de la galería, el rango de fechas): al cambiar, se vuelve a
  * cargar. Sin caché global a propósito: el fotógrafo quiere el dato fresco
  * (¿ya eligió mi cliente?).
+ *
+ * Si quedó en error y el perfil del estudio vuelve a cargar (volvió la red),
+ * se recarga sola: no hace falta un segundo «Reintentar».
  */
 export function useResource<T>(load: () => Promise<T>, key: string) {
   const [state, setState] = useState<State<T>>({ key: null, data: null, error: null });
@@ -45,6 +49,15 @@ export function useResource<T>(load: () => Promise<T>, key: string) {
     setState((prev) => ({ ...prev, key: null }));
     setNonce((n) => n + 1);
   }, []);
+
+  const { generation } = useStudio();
+  const seenGeneration = useRef(generation);
+  const failed = state.key === key && state.error !== null;
+  useEffect(() => {
+    if (seenGeneration.current === generation) return;
+    seenGeneration.current = generation;
+    if (failed) reload();
+  }, [generation, failed, reload]);
 
   /** Recarga sin vaciar la pantalla (tirar para refrescar, volver de editar). */
   const refresh = useCallback(async () => {

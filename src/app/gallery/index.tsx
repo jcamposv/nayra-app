@@ -58,6 +58,7 @@ export default function GalleryGridScreen() {
     markStale,
     toggle,
     leave,
+    retry,
   } = useGallery();
   const [notice, setNotice] = useState<string | null>(null);
   const [chosenFilter, setFilter] = useState<Filter>("all");
@@ -156,6 +157,14 @@ export default function GalleryGridScreen() {
         <ImageOff size={24} color={colors.foreground} strokeWidth={1.25} />
         <Text style={styles.errorTitle}>{t("gallery.notFoundTitle")}</Text>
         <Text style={styles.errorBody}>{t(error ?? "gallery.notFound")}</Text>
+        {error ? (
+          <Button
+            label={t("gallery.retry")}
+            variant="ghost"
+            onPress={retry}
+            style={styles.retry}
+          />
+        ) : null}
       </SafeAreaView>
     );
   }
@@ -412,6 +421,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 22,
   },
+  retry: { alignSelf: "stretch", marginTop: spacing.sm },
   madeWith: {
     flexDirection: "row",
     alignItems: "center",
