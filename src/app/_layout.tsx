@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import "@/lib/i18n";
+import { ensureFreshInstall } from "@/lib/install-guard";
 import { useNotificationRouting } from "@/lib/studio/notification-routing";
 import { StudioProvider } from "@/lib/studio/studio-context";
 import { colors, FONT_SOURCES } from "@/lib/theme";
@@ -14,18 +15,27 @@ import { colors, FONT_SOURCES } from "@/lib/theme";
 // el primer frame sale con la fuente del sistema y salta al cambiar.
 void SplashScreen.preventAutoHideAsync();
 
+// Antes de leer cualquier sesión: en iOS borra lo que quedó en el Keychain
+// de una instalación anterior.
+const installChecked = ensureFreshInstall();
+
 export default function RootLayout() {
   const [loaded, error] = useFonts(FONT_SOURCES);
+  const [installReady, setInstallReady] = useState(false);
   useNotificationRouting();
+
+  useEffect(() => {
+    void installChecked.then(() => setInstallReady(true));
+  }, []);
 
   useEffect(() => {
     if (error) console.error("No se pudieron cargar las tipografías", error);
     // Con error se sigue con la fuente del sistema: mejor que una pantalla
     // de arranque que no se va.
-    if (loaded || error) SplashScreen.hide();
-  }, [loaded, error]);
+    if ((loaded || error) && installReady) SplashScreen.hide();
+  }, [loaded, error, installReady]);
 
-  if (!loaded && !error) return null;
+  if ((!loaded && !error) || !installReady) return null;
 
   return (
     <SafeAreaProvider>
