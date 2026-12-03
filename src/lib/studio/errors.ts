@@ -10,6 +10,7 @@ export type StudioErrorCode =
   | "forbidden"
   | "no_studio"
   | "email_unverified"
+  | "plan_required"
   | "module_disabled"
   | "not_found"
   | "conflict"
@@ -31,6 +32,7 @@ const CODES: Record<string, string> = {
   forbidden: "studio.errors.forbidden",
   no_studio: "studio.blocked.noStudioBody",
   email_unverified: "studio.blocked.emailUnverifiedBody",
+  plan_required: "studio.plan.body",
   module_disabled: "studio.errors.moduleDisabled",
   not_found: "studio.errors.notFound",
   too_many_requests: "studio.errors.tooManyRequests",

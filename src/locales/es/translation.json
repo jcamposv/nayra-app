@@ -159,6 +159,12 @@
       "openWeb": "Abrir Nayra en la web",
       "retry": "Ya lo hice, reintentar"
     },
+    "plan": {
+      "title": "Disponible desde Esencial",
+      "body": "Tu plan actual no incluye la app para fotógrafos. Está en la prueba y en los planes Esencial, Estudio y Negocio.",
+      "upgrade": "Mejorar mi plan",
+      "recheck": "Ya mejoré mi plan"
+    },
     "lock": {
       "title": "Nayra está bloqueada",
       "body": "Desbloquea con tu rostro o tu huella para ver tu estudio.",

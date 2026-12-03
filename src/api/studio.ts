@@ -1,5 +1,6 @@
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
 import { retryDelayMs, type StudioErrorCode } from "@/lib/studio/errors";
+import { allowedWithoutApp } from "@/lib/studio/plan";
 
 /**
  * Cliente de `/api/studio/v1` (contrato: `src/app/api/studio/v1/CONTRACT.md`
@@ -9,6 +10,10 @@ import { retryDelayMs, type StudioErrorCode } from "@/lib/studio/errors";
  *   401 → refresca la sesión y reintenta una vez; si vuelve a fallar, avisa
  *         para cerrar sesión.
  *   403 no_studio / email_unverified → avisa para bloquear el modo fotógrafo.
+ *   403 plan_required → el plan (Gratis) no incluye la app: avisa para volver
+ *         a pedir `/me` y mostrar la pantalla del plan. Sin cerrar sesión,
+ *         sin refrescar el token y sin reintentar. Mientras `/me` diga
+ *         `modules.app: false`, las demás rutas ni se mandan.
  *   429 → en lecturas espera unos segundos y reintenta una vez.
  */
 
@@ -30,9 +35,14 @@ export class StudioApiError extends Error {
 type Handlers = {
   onUnauthorized: () => void;
   onBlocked: (code: "no_studio" | "email_unverified") => void;
+  onPlanRequired: () => void;
 };
 
-let handlers: Handlers = { onUnauthorized: () => {}, onBlocked: () => {} };
+let handlers: Handlers = {
+  onUnauthorized: () => {},
+  onBlocked: () => {},
+  onPlanRequired: () => {},
+};
 
 /** Lo registra el proveedor de la sesión del estudio. */
 export function setStudioApiHandlers(next: Handlers): void {
@@ -83,9 +93,43 @@ async function send(path: string, options: Options, token: string): Promise<Resp
   }
 }
 
+/**
+ * Plan sin la app, según el último `/me` (o un `plan_required`). Las pantallas
+ * siguen montadas bajo la del plan; así no piden nada. Las demás rutas
+ * esperan al primer `/me` (al abrir, las pantallas se montan antes de que
+ * salga) y al que esté en curso, para no adelantarse al plan.
+ */
+let planLocked = false;
+let markFirstMe: () => void = () => {};
+const firstMe = new Promise<void>((resolve) => {
+  markFirstMe = resolve;
+});
+let pendingMe: Promise<unknown> | null = null;
+
+async function checkPlan(path: string, method: Method): Promise<void> {
+  if (allowedWithoutApp(path, method)) return;
+  await firstMe;
+  if (pendingMe) await pendingMe.catch(() => {});
+  if (planLocked) throw new StudioApiError("plan_required", 403);
+}
+
 export async function studioRequest<T>(path: string, options: Options = {}): Promise<T> {
   if (!isStudioConfigured || !API_BASE) throw new StudioApiError("not_configured", 0);
+  await checkPlan(path, options.method ?? "GET");
+  if (path !== "/me") return request<T>(path, options);
+  const current = request<T>(path, options);
+  pendingMe = current;
+  try {
+    const me = (await current) as { modules?: { app?: boolean } };
+    planLocked = me.modules?.app === false;
+    return me as T;
+  } finally {
+    if (pendingMe === current) pendingMe = null;
+    markFirstMe();
+  }
+}
 
+async function request<T>(path: string, options: Options): Promise<T> {
   let token = await accessToken(false);
   if (!token) {
     handlers.onUnauthorized();
@@ -117,6 +161,10 @@ export async function studioRequest<T>(path: string, options: Options = {}): Pro
     } | null;
     const code = (payload?.error ?? (response.status === 429 ? "too_many_requests" : "server_error")) as StudioErrorCode;
     if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
+    if (code === "plan_required") {
+      planLocked = true;
+      handlers.onPlanRequired();
+    }
     throw new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
   }
 
@@ -128,8 +176,10 @@ export async function studioRequest<T>(path: string, options: Options = {}): Pro
 export type Me = {
   user: { id: string; email: string; emailVerified: boolean };
   studio: { id: string; name: string; locale: string; timezone: string; currency: string };
-  plan: { id: string; paying: boolean };
-  modules: { galleries: boolean; agenda: boolean; finance: boolean };
+  /** `upgradeUrl`: la facturación en la web (nayra #109). */
+  plan: { id: string; paying: boolean; upgradeUrl?: string };
+  /** `app: false` en Gratis: la app no está en el plan (nayra #109). */
+  modules: { app?: boolean; galleries: boolean; agenda: boolean; finance: boolean };
 };
 
 export type SelectionState = "none" | "in_progress" | "submitted";

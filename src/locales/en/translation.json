@@ -159,6 +159,12 @@
       "openWeb": "Open Nayra on the web",
       "retry": "Done, try again"
     },
+    "plan": {
+      "title": "Available from Esencial",
+      "body": "Your current plan doesn't include the photographer app. It's included in the trial and in the Esencial, Estudio and Negocio plans.",
+      "upgrade": "Upgrade my plan",
+      "recheck": "I've upgraded my plan"
+    },
     "lock": {
       "title": "Nayra is locked",
       "body": "Unlock with your face or fingerprint to see your studio.",

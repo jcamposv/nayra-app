@@ -12,6 +12,7 @@ import {
 
 import { getMe, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
 import { setMode } from "@/lib/mode";
+import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
 
@@ -20,7 +21,8 @@ import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
  * avisos sepan si hay sesión; el modo cliente no la usa.
  */
 
-export type StudioStatus = "loading" | "signedOut" | "ready" | "blocked" | "error";
+/** `plan`: hay sesión, pero el plan (Gratis) no incluye la app. */
+export type StudioStatus = "loading" | "signedOut" | "ready" | "blocked" | "plan" | "error";
 export type BlockReason = "no_studio" | "email_unverified";
 
 type StudioState = {
@@ -70,6 +72,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setMe(profile);
       setBlocked(null);
       setLoadError(null);
+      // Sin la app en el plan, solo `/me` responde: ni push ni `generation`
+      // (las pantallas recargan cuando el plan vuelve a incluir la app).
+      if (!appIncluded(profile)) {
+        setStatus("plan");
+        void setMode("studio");
+        return;
+      }
       setStatus("ready");
       setGeneration((n) => n + 1);
       void setMode("studio");
@@ -83,6 +92,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (cause.code === "no_studio" || cause.code === "email_unverified") {
           setBlocked(cause.code);
           setStatus("blocked");
+          return;
+        }
+        if (cause.code === "plan_required") {
+          setStatus("plan");
           return;
         }
         // El 401 ya lo resolvió `onUnauthorized`.
@@ -117,8 +130,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setBlocked(code);
         setStatus("blocked");
       },
+      // Cualquier pantalla: la del plan va encima y `/me` trae el plan al día.
+      onPlanRequired: () => {
+        setStatus("plan");
+        void loadMe();
+      },
     });
-  }, [expire]);
+  }, [expire, loadMe]);
 
   useEffect(() => {
     if (!isStudioConfigured) return;
@@ -205,6 +223,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       subscription.remove();
     };
+  }, [status, loadMe]);
+
+  // Al volver a la app (quizá de mejorar el plan en la web), se mira de nuevo.
+  useEffect(() => {
+    if (status !== "plan") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadMe();
+    });
+    return () => subscription.remove();
   }, [status, loadMe]);
 
   const value = useMemo<StudioState>(
