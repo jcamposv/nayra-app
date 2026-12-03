@@ -63,7 +63,7 @@ export default function StudioLoginScreen() {
     }
   }, [ready, signIn, email, password, t]);
 
-  if (status === "ready" || status === "blocked") return <Redirect href="/studio" />;
+  if (status === "ready" || status === "blocked" || status === "plan") return <Redirect href="/studio" />;
 
   const openWeb = (path: string) => void WebBrowser.openBrowserAsync(`${API_BASE}${path}`);
 

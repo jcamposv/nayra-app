@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, StyleSheet, Text, View } from "react-native";
 import { Redirect, Stack } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
@@ -10,6 +10,7 @@ import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
+import { canLinkToBilling } from "@/lib/studio/plan";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 
@@ -90,8 +91,43 @@ function Blocked({ reason }: { reason: "no_studio" | "email_unverified" }) {
 }
 
 /**
+ * El plan (Gratis) no incluye la app. Solo informa: el botón a la facturación
+ * aparece en la web, no en iOS ni Android (ver `canLinkToBilling`). «Ya mejoré
+ * mi plan» vuelve a pedir `/me` y no llama a nada más.
+ */
+function PlanRequired() {
+  const { t } = useTranslation();
+  const { me, reload, signOut } = useStudio();
+  const upgradeUrl = me?.plan.upgradeUrl ?? API_BASE;
+  return (
+    <SafeAreaView style={styles.blocked}>
+      <Logo size={32} />
+      <Text style={styles.blockedTitle} accessibilityRole="header">
+        {t("studio.plan.title")}
+      </Text>
+      <Text style={styles.blockedBody}>{t("studio.plan.body")}</Text>
+      <View style={styles.blockedActions}>
+        {canLinkToBilling(Platform.OS) ? (
+          <Button
+            label={t("studio.plan.upgrade")}
+            onPress={() => void WebBrowser.openBrowserAsync(upgradeUrl)}
+          />
+        ) : null}
+        <Button
+          label={t("studio.plan.recheck")}
+          variant={canLinkToBilling(Platform.OS) ? "ghost" : "primary"}
+          onPress={() => void reload()}
+        />
+        <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+/**
  * Todo lo que necesita sesión de fotógrafo pasa por aquí: sin sesión, al
- * login; sin estudio o sin correo confirmado, la explicación; y el bloqueo
+ * login; sin estudio o sin correo confirmado, la explicación; sin la app en
+ * el plan, la pantalla del plan; y el bloqueo
  * biométrico opcional. La protección de capturas NO aplica: es del modo
  * cliente.
  */
@@ -114,6 +150,8 @@ export default function StudioAppLayout() {
     overlay = <LoadingState />;
   } else if (status === "blocked" && blocked) {
     overlay = <Blocked reason={blocked} />;
+  } else if (status === "plan") {
+    overlay = <PlanRequired />;
   } else if (status === "error") {
     overlay = (
       <SafeAreaView style={styles.root}>

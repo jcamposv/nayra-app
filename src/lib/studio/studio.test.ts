@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { captureProtectedAt } from "../protection-route.ts";
@@ -12,6 +13,7 @@ import { createChunkedStorage, CHUNK_SIZE, safeKey } from "./chunked-storage.ts"
 import { errorMessageKey, retryDelayMs } from "./errors.ts";
 import { centsToInput, parseAmountToCents } from "./money.ts";
 import { routeForNotification } from "./notification-route.ts";
+import { allowedWithoutApp, appIncluded, canLinkToBilling } from "./plan.ts";
 import {
   addDays,
   addMonths,
@@ -192,6 +194,7 @@ describe("errores", () => {
     assert.equal(errorMessageKey("conflict", "needs_selection"), "studio.errors.conflict.needsSelection");
     assert.equal(errorMessageKey("conflict", "otro"), "studio.errors.conflict.generic");
     assert.equal(errorMessageKey("module_disabled"), "studio.errors.moduleDisabled");
+    assert.equal(errorMessageKey("plan_required"), "studio.plan.body");
     assert.equal(errorMessageKey("algo_nuevo"), "errors.generic");
   });
 
@@ -200,6 +203,40 @@ describe("errores", () => {
     assert.equal(retryDelayMs("3"), 3000);
     assert.equal(retryDelayMs("120"), 10_000);
     assert.equal(retryDelayMs("0"), 1000);
+  });
+});
+
+describe("plan", () => {
+  it("cierra la app solo con modules.app === false", () => {
+    assert.equal(appIncluded({ modules: { app: false } }), false);
+    assert.equal(appIncluded({ modules: { app: true } }), true);
+    // Servidor anterior a la regla: sin el campo, la app sigue abierta.
+    assert.equal(appIncluded({ modules: {} }), true);
+  });
+
+  it("sin la app, solo deja pedir el perfil y soltar el token de push", () => {
+    assert.equal(allowedWithoutApp("/me", "GET"), true);
+    assert.equal(allowedWithoutApp("/devices", "DELETE"), true);
+    assert.equal(allowedWithoutApp("/devices", "POST"), false);
+    assert.equal(allowedWithoutApp("/galleries", "GET"), false);
+    assert.equal(allowedWithoutApp("/notification-preferences", "PUT"), false);
+  });
+
+  it("enlaza a la facturación solo en la web", () => {
+    assert.equal(canLinkToBilling("web"), true);
+    assert.equal(canLinkToBilling("ios"), false);
+    assert.equal(canLinkToBilling("android"), false);
+  });
+
+  it("tiene los textos de la pantalla del plan en los tres idiomas", () => {
+    const keys = ["es", "en", "pt-BR"].map((locale) => {
+      const url = new URL(`../../locales/${locale}/translation.json`, import.meta.url);
+      const plan = JSON.parse(readFileSync(url, "utf8")).studio.plan as Record<string, string>;
+      for (const value of Object.values(plan)) assert.ok(value.trim().length > 0);
+      return Object.keys(plan).sort().join(",");
+    });
+    assert.equal(keys[0], "body,recheck,title,upgrade");
+    assert.deepEqual(new Set(keys).size, 1);
   });
 });
 
