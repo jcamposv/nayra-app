@@ -20,6 +20,7 @@ import {
   MessageState,
   Notice,
   ScreenHeader,
+  NO_AUTOFILL,
 } from "@/components/studio/ui";
 import { rememberTypes } from "@/lib/studio/appointment-cache";
 import { confirmAction } from "@/lib/studio/confirm";
@@ -174,6 +175,7 @@ export default function StudioTypesScreen() {
               value={draft.name}
               onChangeText={(name) => setDraft({ ...draft, name })}
               maxLength={60}
+              {...NO_AUTOFILL}
             />
             <Text style={styles.label}>{t("studio.types.color")}</Text>
             <View style={styles.palette} accessibilityRole="radiogroup">

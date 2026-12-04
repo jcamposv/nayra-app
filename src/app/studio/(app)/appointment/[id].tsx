@@ -23,6 +23,7 @@ import {
   ScreenHeader,
   Section,
   ToggleRow,
+  NO_AUTOFILL,
 } from "@/components/studio/ui";
 import { recallAppointment, recallTypes } from "@/lib/studio/appointment-cache";
 import {
@@ -266,6 +267,7 @@ export default function StudioAppointmentScreen() {
             value={title}
             onChangeText={setTitle}
             maxLength={120}
+            {...NO_AUTOFILL}
             error={fieldErrors.title}
           />
 
@@ -346,7 +348,7 @@ export default function StudioAppointmentScreen() {
 
           <Section title={t("studio.appointment.details")}>
             <View style={styles.pad}>
-              <Field label={t("studio.appointment.location")} value={location} onChangeText={setLocation} />
+              <Field label={t("studio.appointment.location")} value={location} onChangeText={setLocation} {...NO_AUTOFILL} />
               <Field
                 label={t("studio.appointment.mapsUrl")}
                 value={mapsUrl}
@@ -354,10 +356,11 @@ export default function StudioAppointmentScreen() {
                 keyboardType="url"
                 autoCapitalize="none"
                 autoCorrect={false}
+                {...NO_AUTOFILL}
                 placeholder="https://maps.app.goo.gl/…"
                 error={fieldErrors.mapsUrl}
               />
-              <Field label={t("studio.appointment.notes")} value={notes} onChangeText={setNotes} multiline />
+              <Field label={t("studio.appointment.notes")} value={notes} onChangeText={setNotes} multiline {...NO_AUTOFILL} />
               {finance ? (
                 <>
                   <Field
@@ -365,6 +368,7 @@ export default function StudioAppointmentScreen() {
                     value={price}
                     onChangeText={setPrice}
                     keyboardType="decimal-pad"
+                    {...NO_AUTOFILL}
                     error={fieldErrors.price ?? fieldErrors.priceCents}
                     hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency) }) : null}
                   />
@@ -374,6 +378,7 @@ export default function StudioAppointmentScreen() {
                       value={deposit}
                       onChangeText={setDeposit}
                       keyboardType="decimal-pad"
+                    {...NO_AUTOFILL}
                       error={fieldErrors.deposit ?? fieldErrors.depositCents}
                       hint={t("studio.appointment.depositHint")}
                     />
