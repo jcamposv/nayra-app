@@ -205,6 +205,16 @@ export function ToggleRow({
   );
 }
 
+/**
+ * Para campos de texto libre que no son credenciales ni datos de contacto:
+ * evita que iOS/Android rellenen el correo u otros datos de la cuenta.
+ */
+export const NO_AUTOFILL = {
+  autoComplete: "off",
+  textContentType: "none",
+  importantForAutofill: "no",
+} as const satisfies TextInputProps;
+
 /** Campo con etiqueta visible: un placeholder desaparece al escribir. */
 export function Field({
   label,
