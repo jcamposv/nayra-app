@@ -12,7 +12,8 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { Download, X } from "lucide-react-native";
+import type { TFunction } from "i18next";
+import { Check, Download, X } from "lucide-react-native";
 
 import {
   ApiError,
@@ -26,6 +27,14 @@ import { Button } from "@/components/button";
 import { ProtectedLine } from "@/components/protected-line";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
+import { albumName, localFileName, splitSavable } from "@/lib/save-to-phone";
+import {
+  clearTempFiles,
+  createPhoneSaver,
+  downloadToCache,
+  ensureSavePermission,
+  SUPPORTS_ALBUM,
+} from "@/lib/save-to-phone-native";
 import {
   colors,
   fonts,
@@ -62,6 +71,46 @@ const GRID_GAP = spacing.sm;
 
 type Links = Pick<Downloads, "items" | "zipUrl">;
 
+/** Cómo terminó el último «Guardar en el teléfono». */
+type SaveOutcome =
+  | { kind: "denied" }
+  | {
+      kind: "done" | "cancelled";
+      saved: number;
+      failed: number;
+      total: number;
+      album: string | null;
+    };
+
+/**
+ * Texto del resultado. En iOS van a la biblioteca sin álbum (con acceso
+ * «solo agregar» no se pueden crear álbumes); en Android, al álbum.
+ */
+function outcomeText(
+  outcome: Exclude<SaveOutcome, { kind: "denied" }>,
+  t: TFunction,
+): string {
+  const lines: string[] = [];
+  if (outcome.saved > 0) {
+    lines.push(
+      outcome.kind === "cancelled"
+        ? t("download.save.partial", { count: outcome.saved, total: outcome.total })
+        : SUPPORTS_ALBUM && outcome.album
+          ? t("download.save.doneAlbum", {
+              count: outcome.saved,
+              album: outcome.album,
+            })
+          : t("download.save.done", { count: outcome.saved }),
+    );
+  } else if (outcome.kind === "cancelled") {
+    lines.push(t("download.save.cancelled"));
+  }
+  if (outcome.failed > 0) {
+    lines.push(t("download.save.failed", { count: outcome.failed }));
+  }
+  return lines.join(" ");
+}
+
 export default function DownloadScreen() {
   const { t } = useTranslation();
   const { session, manifest, urls, ensureUrls } = useGallery();
@@ -73,8 +122,15 @@ export default function DownloadScreen() {
   const [items, setItems] = useState<DownloadItem[] | null>(null);
   const [zipUrl, setZipUrl] = useState<string | null>(null);
   const [grant, setGrant] = useState<string | null>(null);
-  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [cover, setCover] = useState<string | null>(null);
+  // «Guardar en el teléfono»: selección, progreso y resultado.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
+  const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
+  const abortSave = useRef<AbortController | null>(null);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
   // cliente de qué sesión son las fotos que está a punto de descargar.
@@ -94,11 +150,22 @@ export default function DownloadScreen() {
     };
   }, [session?.token, manifest?.gallery.hasCover]);
 
+  // Espejo de los enlaces vigentes para el guardado en lote: el bucle corre
+  // varios minutos y no puede leer el estado de cuando empezó.
+  const linksRef = useRef<{ links: Links; expiresAt: number | null }>({
+    links: { items: [], zipUrl: null },
+    expiresAt: null,
+  });
+
   const applyLinks = useCallback((links: Downloads) => {
+    const expiry = links.expiresAt ? Date.parse(links.expiresAt) : null;
+    linksRef.current = { links, expiresAt: expiry };
     setItems(links.items);
     setZipUrl(links.zipUrl);
-    setExpiresAt(links.expiresAt ? Date.parse(links.expiresAt) : null);
   }, []);
+
+  // Si se sale de la pantalla a mitad de un guardado, se corta.
+  useEffect(() => () => abortSave.current?.abort(), []);
 
   // Refresco en vuelo: dos toques con enlaces por vencer comparten la misma
   // petición en vez de lanzar refrescos concurrentes.
@@ -112,6 +179,9 @@ export default function DownloadScreen() {
     try {
       const result = await redeemDownloadCode(session.token, code);
       applyLinks(result);
+      setSelecting(false);
+      setPicked(new Set());
+      setOutcome(null);
       setGrant(result.grant ?? null);
     } catch (cause) {
       if (isNeedsSelection(cause)) {
@@ -126,46 +196,53 @@ export default function DownloadScreen() {
   }, [session, code, applyLinks, t]);
 
   /**
-   * Las URLs firmadas viven 15 minutos. Antes de abrir una se mira cuándo
+   * Las URLs firmadas viven 15 minutos. Antes de usar una se mira cuándo
    * vence y, si ya venció o está por vencer, se piden otras con el grant, que
    * NO gasta un uso del código. No se puede esperar a que `Linking.openURL`
    * falle: el navegador abre igual una URL vencida y muestra el 403.
+   *
+   * Devuelve null si no hay enlaces que usar; el aviso ya quedó en pantalla.
    */
+  const freshLinks = useCallback(async (): Promise<Links | null> => {
+    const { links, expiresAt: expiry } = linksRef.current;
+    const stale = expiry === null || Date.now() > expiry - REFRESH_MARGIN_MS;
+    if (!stale || !session || !grant) return links;
+    try {
+      if (!refreshing.current) {
+        refreshing.current = refreshDownloads(session.token, grant).finally(
+          () => {
+            refreshing.current = null;
+          },
+        );
+      }
+      const fresh = await refreshing.current;
+      applyLinks(fresh);
+      return fresh;
+    } catch (cause) {
+      // El grant sigue siendo válido pero el backend ya no entrega nada
+      // hasta que se envíe la selección: se vuelve al formulario con el
+      // aviso en vez de dejar enlaces viejos en pantalla.
+      if (isNeedsSelection(cause)) {
+        linksRef.current = { links: { items: [], zipUrl: null }, expiresAt: null };
+        setItems(null);
+        setZipUrl(null);
+        setGrant(null);
+        setSelecting(false);
+        setOutcome(null);
+        setNeedsSelection(true);
+        return null;
+      }
+      const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
+      setError(t(key ?? "errors.generic"));
+      return null;
+    }
+  }, [session, grant, applyLinks, t]);
+
   const open = useCallback(
     async (pick: (links: Links) => string | null | undefined) => {
       setError(null);
-      let links: Links = { items: items ?? [], zipUrl };
-      const stale =
-        expiresAt === null || Date.now() > expiresAt - REFRESH_MARGIN_MS;
-      if (stale && session && grant) {
-        try {
-          if (!refreshing.current) {
-            refreshing.current = refreshDownloads(session.token, grant).finally(
-              () => {
-                refreshing.current = null;
-              },
-            );
-          }
-          const fresh = await refreshing.current;
-          applyLinks(fresh);
-          links = fresh;
-        } catch (cause) {
-          // El grant sigue siendo válido pero el backend ya no entrega nada
-          // hasta que se envíe la selección: se vuelve al formulario con el
-          // aviso en vez de dejar enlaces viejos en pantalla.
-          if (isNeedsSelection(cause)) {
-            setItems(null);
-            setZipUrl(null);
-            setExpiresAt(null);
-            setGrant(null);
-            setNeedsSelection(true);
-            return;
-          }
-          const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
-          setError(t(key ?? "errors.generic"));
-          return;
-        }
-      }
+      const links = await freshLinks();
+      if (!links) return;
       const url = pick(links);
       if (!url) return;
       try {
@@ -174,7 +251,103 @@ export default function DownloadScreen() {
         setError(t("errors.generic"));
       }
     },
-    [items, zipUrl, expiresAt, session, grant, applyLinks, t],
+    [freshLinks, t],
+  );
+
+  /**
+   * Guarda en Fotos, una por una: se baja el original a la caché, se pasa a
+   * Fotos y se borra. Mismas fotos y mismas reglas que la descarga: solo las
+   * que entregó el código. Cada foto pide antes sus enlaces vigentes, así que
+   * un lote largo sobrevive a que venzan (sin gastar usos).
+   */
+  const saveToPhone = useCallback(
+    async (targets: DownloadItem[]) => {
+      if (targets.length === 0 || abortSave.current) return;
+      // Se toma el turno antes de pedir el permiso: un segundo toque mientras
+      // la alerta del sistema está abierta no lanza otro lote.
+      const controller = new AbortController();
+      abortSave.current = controller;
+      setError(null);
+      setOutcome(null);
+      let permission;
+      try {
+        permission = await ensureSavePermission();
+      } catch (cause) {
+        abortSave.current = null;
+        console.warn("No se pudo pedir el permiso de Fotos", cause);
+        setError(t("errors.generic"));
+        return;
+      }
+      if (permission === "denied") {
+        abortSave.current = null;
+        setOutcome({ kind: "denied" });
+        return;
+      }
+
+      const album = albumName(
+        manifest?.studio.name ?? "",
+        manifest?.gallery.title ?? "",
+      );
+      const saver = createPhoneSaver(album);
+      const total = targets.length;
+      let saved = 0;
+      let failed = 0;
+      let stopped = false;
+      setProgress({ done: 0, total });
+      try {
+        for (const [i, item] of targets.entries()) {
+          if (controller.signal.aborted) break;
+          const links = await freshLinks();
+          if (!links) {
+            stopped = true;
+            break;
+          }
+          const url = links.items.find((x) => x.name === item.name)?.url;
+          try {
+            if (!url) throw new Error(`Sin enlace para ${item.name}`);
+            const file = await downloadToCache(
+              url,
+              localFileName(item.name, i),
+              controller.signal,
+            );
+            try {
+              await saver.save(file);
+              saved += 1;
+            } finally {
+              if (file.exists) file.delete();
+            }
+          } catch (cause) {
+            if (controller.signal.aborted) break;
+            console.warn("No se pudo guardar la foto en el teléfono", cause);
+            failed += 1;
+          }
+          setProgress({ done: i + 1, total });
+        }
+      } finally {
+        abortSave.current = null;
+        setProgress(null);
+        try {
+          clearTempFiles();
+        } catch (cause) {
+          console.warn("No se pudo limpiar la caché de fotos", cause);
+        }
+      }
+      // Sin enlaces (código revocado, favoritas pendientes) el aviso de ese
+      // problema ya está en pantalla; uno de «guardado» lo taparía.
+      if (stopped && saved === 0) return;
+      setOutcome({
+        kind: controller.signal.aborted || stopped ? "cancelled" : "done",
+        saved,
+        failed,
+        total,
+        album,
+      });
+      if (!controller.signal.aborted && failed === 0) {
+        setSelecting(false);
+        setPicked(new Set());
+      }
+    },
+    [freshLinks, manifest?.studio.name, manifest?.gallery.title, t],
   );
 
   // Miniatura de cada original: la previsualización con marca de agua que la
@@ -204,6 +377,24 @@ export default function DownloadScreen() {
     (contentWidth - spacing.md * 2 - GRID_GAP * (COLUMNS - 1)) / COLUMNS;
 
   const ready = items !== null;
+
+  const { savable, skipped } = useMemo(() => splitSavable(items ?? []), [items]);
+  const savableNames = useMemo(
+    () => new Set(savable.map((item) => item.name)),
+    [savable],
+  );
+  const pickedItems = savable.filter((item) => picked.has(item.name));
+  const saving = progress !== null;
+
+  const togglePicked = useCallback((name: string) => {
+    setOutcome(null);
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }, []);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -270,24 +461,37 @@ export default function DownloadScreen() {
                 const label = t("download.photo", { number: i + 1 });
                 const photoId = item.code ? photoIdByCode.get(item.code) : undefined;
                 const thumb = photoId ? urls[photoId]?.url : undefined;
+                // Al elegir fotos, el toque marca en vez de abrir el enlace.
+                // Los RAW no se pueden elegir: no van a Fotos.
+                const pickable = selecting && savableNames.has(item.name);
+                const isPicked = pickable && picked.has(item.name);
                 return (
                   <Pressable
                     key={item.name}
-                    accessibilityRole="button"
+                    accessibilityRole={selecting ? "checkbox" : "button"}
+                    accessibilityState={
+                      selecting
+                        ? { checked: isPicked, disabled: !pickable || saving }
+                        : undefined
+                    }
                     accessibilityLabel={
                       item.code
                         ? `${label}, ${t("gallery.photoCode", { code: item.code })}`
                         : label
                     }
+                    disabled={selecting && (!pickable || saving)}
                     onPress={() =>
-                      void open(
-                        (links) =>
-                          links.items.find((x) => x.name === item.name)?.url,
-                      )
+                      selecting
+                        ? togglePicked(item.name)
+                        : void open(
+                            (links) =>
+                              links.items.find((x) => x.name === item.name)?.url,
+                          )
                     }
                     style={({ pressed }) => [
                       { width: tileWidth },
                       pressed && styles.pressed,
+                      selecting && !pickable && styles.unpickable,
                     ]}
                   >
                     <View style={styles.thumb}>
@@ -300,16 +504,32 @@ export default function DownloadScreen() {
                           style={styles.thumbImage}
                         />
                       ) : null}
+                      {pickable ? (
+                        <View
+                          style={[styles.check, isPicked && styles.checkOn]}
+                          aria-hidden
+                        >
+                          {isPicked ? (
+                            <Check
+                              size={16}
+                              color={colors.onPrimary}
+                              strokeWidth={2}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
                     </View>
                     <View style={styles.thumbLabel}>
                       <Text style={styles.itemLabel} numberOfLines={1}>
                         {label}
                       </Text>
-                      <Download
-                        size={20}
-                        color={colors.foreground}
-                        strokeWidth={1.25}
-                      />
+                      {selecting ? null : (
+                        <Download
+                          size={20}
+                          color={colors.foreground}
+                          strokeWidth={1.25}
+                        />
+                      )}
                     </View>
                   </Pressable>
                 );
@@ -323,8 +543,111 @@ export default function DownloadScreen() {
             ) : null}
 
             <View style={styles.footer}>
+              {savable.length > 0 ? (
+                <View style={styles.save}>
+                  {saving ? (
+                    <View
+                      style={styles.progress}
+                      accessible
+                      accessibilityRole="progressbar"
+                      accessibilityLabel={t("download.save.progressLabel")}
+                      accessibilityValue={{
+                        min: 0,
+                        max: progress.total,
+                        now: progress.done,
+                      }}
+                    >
+                      <Text style={styles.noticeText} accessibilityLiveRegion="polite">
+                        {t("download.save.saving", {
+                          done: progress.done,
+                          total: progress.total,
+                        })}
+                      </Text>
+                      <View style={styles.track}>
+                        <View
+                          style={[
+                            styles.fill,
+                            {
+                              width: `${Math.round((progress.done / progress.total) * 100)}%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Button
+                        variant="ghost"
+                        label={t("download.save.cancel")}
+                        onPress={() => abortSave.current?.abort()}
+                      />
+                    </View>
+                  ) : selecting ? (
+                    <>
+                      <Button
+                        label={t("download.save.selected", {
+                          count: pickedItems.length,
+                        })}
+                        disabled={pickedItems.length === 0}
+                        onPress={() => void saveToPhone(pickedItems)}
+                      />
+                      <Button
+                        variant="ghost"
+                        label={t("download.save.stopChoosing")}
+                        onPress={() => {
+                          setSelecting(false);
+                          setPicked(new Set());
+                          setOutcome(null);
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        label={t("download.save.all", { count: savable.length })}
+                        onPress={() => void saveToPhone(savable)}
+                      />
+                      {savable.length > 1 ? (
+                        <Button
+                          variant="ghost"
+                          label={t("download.save.choose")}
+                          onPress={() => {
+                            setSelecting(true);
+                            setOutcome(null);
+                          }}
+                        />
+                      ) : null}
+                    </>
+                  )}
+
+                  {selecting && !saving ? (
+                    <Text style={styles.hint}>{t("download.save.chooseHint")}</Text>
+                  ) : null}
+
+                  {outcome ? (
+                    <View style={styles.notice} accessibilityRole="alert">
+                      <Text style={styles.noticeText}>
+                        {outcome.kind === "denied"
+                          ? t("download.save.denied")
+                          : outcomeText(outcome, t)}
+                      </Text>
+                      {outcome.kind === "denied" ? (
+                        <Button
+                          variant="ghost"
+                          label={t("download.save.openSettings")}
+                          onPress={() => void Linking.openSettings()}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {skipped.length > 0 ? (
+                    <Text style={styles.hint}>
+                      {t("download.save.skipped", { count: skipped.length })}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
               {zipUrl ? (
                 <Button
+                  variant={savable.length > 0 ? "ghost" : "primary"}
                   label={t("download.zipAll", { count: items.length })}
                   onPress={() => void open((links) => links.zipUrl)}
                 />
@@ -490,4 +813,24 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   footer: { marginTop: "auto", gap: 12 },
+  save: { gap: 12 },
+  unpickable: { opacity: 0.4 },
+  // Marca de selección: círculo sobre la esquina de la miniatura.
+  check: {
+    position: "absolute",
+    top: spacing.xs,
+    right: spacing.xs,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.onPrimary,
+    backgroundColor: "rgba(15, 15, 15, 0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  progress: { gap: spacing.sm },
+  track: { height: 4, backgroundColor: colors.border },
+  fill: { height: 4, backgroundColor: colors.primary },
 });

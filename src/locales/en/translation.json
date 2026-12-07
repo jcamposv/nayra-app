@@ -84,7 +84,32 @@
       "tooManyAttempts": "Too many attempts. Wait a few minutes and try again.",
       "noPhotos": "There are no photos to download in this gallery."
     },
-    "label": "Download code"
+    "label": "Download code",
+    "save": {
+      "all_one": "Save to Photos ({{count}} photo)",
+      "all_other": "Save to Photos ({{count}} photos)",
+      "selected_one": "Save {{count}} photo to Photos",
+      "selected_other": "Save {{count}} photos to Photos",
+      "choose": "Choose photos",
+      "chooseHint": "Tap the photos you want to save to your phone.",
+      "stopChoosing": "Cancel selection",
+      "saving": "Saving {{done}} of {{total}}…",
+      "progressLabel": "Saving photos to your phone",
+      "cancel": "Cancel",
+      "done_one": "Done: {{count}} photo saved to your phone's Photos.",
+      "done_other": "Done: {{count}} photos saved to your phone's Photos.",
+      "doneAlbum_one": "Done: {{count}} photo saved to your phone, in the “{{album}}” album.",
+      "doneAlbum_other": "Done: {{count}} photos saved to your phone, in the “{{album}}” album.",
+      "partial_one": "Saved {{count}} of {{total}} photos to your phone.",
+      "partial_other": "Saved {{count}} of {{total}} photos to your phone.",
+      "cancelled": "No photos were saved. You can try again whenever you like.",
+      "failed_one": "{{count}} photo couldn't be saved. Check your connection and try again.",
+      "failed_other": "{{count}} photos couldn't be saved. Check your connection and try again.",
+      "denied": "Nayra doesn't have permission to save photos to your phone. Turn it on in your phone's settings and try again.",
+      "openSettings": "Open Settings",
+      "skipped_one": "{{count}} file can't be saved to Photos (RAW or another format). Download it with its link.",
+      "skipped_other": "{{count}} files can't be saved to Photos (RAW or another format). Download them with their links."
+    }
   },
   "errors": {
     "generic": "Something went wrong. Try again.",

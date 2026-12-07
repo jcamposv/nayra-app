@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSFaceIDUsageDescription": "Nayra usa Face ID para desbloquear tu estudio si activas el bloqueo en Ajustes."
+    "NSFaceIDUsageDescription": "Nayra usa Face ID para desbloquear tu estudio si activas el bloqueo en Ajustes.",
+    "NSPhotoLibraryAddUsageDescription": "Nayra guarda en tu teléfono las fotos de tu galería cuando tocas «Guardar en el teléfono».",
+    "NSPhotoLibraryUsageDescription": "Nayra no lee tus fotos: solo agrega a tu teléfono las de tu galería cuando tocas «Guardar en el teléfono»."
   }
 }

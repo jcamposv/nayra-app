@@ -57,7 +57,12 @@
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.READ_MEDIA_IMAGES"
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.ACCESS_MEDIA_LOCATION"
       ]
     },
     "plugins": [
@@ -71,6 +76,15 @@
         }
       ],
       "expo-notifications",
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Nayra guarda en tu teléfono las fotos de tu galería cuando tocas «Guardar en el teléfono».",
+          "photosPermission": "Nayra no lee tus fotos: solo agrega a tu teléfono las de tu galería cuando tocas «Guardar en el teléfono».",
+          "granularPermissions": [],
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
       [
         "expo-splash-screen",
         {
