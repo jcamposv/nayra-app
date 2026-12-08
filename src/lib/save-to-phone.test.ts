@@ -33,23 +33,36 @@ describe("splitSavable", () => {
 });
 
 describe("albumName", () => {
-  it("une estudio y galería con una raya", () => {
-    assert.equal(albumName("Luz Estudio", "Boda Ana y Luis"), "Luz Estudio – Boda Ana y Luis");
+  // Lo que acepta RelativePath de expo-media-library en Android.
+  const VALID = /^[A-Za-z0-9_ -]+$/;
+
+  it("une estudio y galería con un guion", () => {
+    assert.equal(albumName("Luz Estudio", "Boda Ana y Luis"), "Luz Estudio - Boda Ana y Luis");
   });
 
-  it("quita separadores y caracteres que no van en una carpeta", () => {
-    assert.equal(albumName("Foto/Lab", 'XV: "Sofía"\n'), "Foto Lab – XV Sofía");
+  it("quita tildes, emojis, signos y la raya larga", () => {
+    const name = albumName("Estudio Ñandú (Lima)", "Boda José – Civil 💍 «XV» 3.0");
+    assert.equal(name, "Estudio Nandu Lima - Boda Jose - Civil XV 3 0");
+    assert.match(name, VALID);
   });
 
-  it("usa solo el que exista, o null sin ninguno", () => {
+  it("el caso del QA pasa la validación de Android", () => {
+    const name = albumName("PRUEBA QA – Estudio de pruebas (no es cliente real)", "PRUEBA QA – no publicar");
+    assert.equal(name, "PRUEBA QA - Estudio de pruebas no es cliente real - PRUEBA QA - no publicar");
+    assert.match(name, VALID);
+  });
+
+  it("usa solo el que exista, o «Nayra» sin ninguno", () => {
     assert.equal(albumName("", "Boda"), "Boda");
     assert.equal(albumName("Estudio", "  "), "Estudio");
-    assert.equal(albumName(" ", "/"), null);
+    assert.equal(albumName("💍✨", "「写真」"), "Nayra");
   });
 
-  it("corta nombres muy largos", () => {
-    const name = albumName("E".repeat(60), "G".repeat(60));
-    assert.ok(name && name.length <= 80);
+  it("corta nombres muy largos sin dejar un guion al final", () => {
+    const name = albumName("E".repeat(78), "G".repeat(60));
+    assert.ok(name.length <= 80);
+    assert.match(name, VALID);
+    assert.ok(!name.endsWith("-") && !name.endsWith(" "));
   });
 });
 

@@ -44,14 +44,36 @@ function clean(text: string): string {
 /** Tope del nombre del álbum; los sistemas de archivos cortan en 255 bytes. */
 const ALBUM_MAX = 80;
 
+/** Álbum de respaldo cuando del estudio y la galería no queda nada. */
+const ALBUM_FALLBACK = "Nayra";
+
 /**
- * «<estudio> – <galería>». Si falta uno de los dos queda solo el otro; sin
- * ninguno, null (se guarda sin álbum).
+ * Solo lo que `expo-media-library` (57.0.6) acepta en un álbum de Android:
+ * `RelativePath` exige `[\w -]` en ASCII. Se quitan las tildes (Ñandú →
+ * Nandu), las rayas pasan a guion y todo lo demás (emojis, paréntesis,
+ * puntos, comillas) pasa a espacio.
  */
-export function albumName(studio: string, gallery: string): string | null {
-  const name = [clean(studio), clean(gallery)].filter(Boolean).join(" – ");
-  if (!name) return null;
-  return name.length > ALBUM_MAX ? name.slice(0, ALBUM_MAX).trim() : name;
+function albumPart(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[^A-Za-z0-9 _-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s_-]+|[\s_-]+$/g, "");
+}
+
+/**
+ * «<estudio> - <galería>», en ASCII. Si falta uno de los dos queda solo el
+ * otro; sin ninguno, «Nayra». En iOS no se usa: allí no hay álbum.
+ */
+export function albumName(studio: string, gallery: string): string {
+  const name = [albumPart(studio), albumPart(gallery)]
+    .filter(Boolean)
+    .join(" - ");
+  const short =
+    name.length > ALBUM_MAX ? albumPart(name.slice(0, ALBUM_MAX)) : name;
+  return short || ALBUM_FALLBACK;
 }
 
 /**

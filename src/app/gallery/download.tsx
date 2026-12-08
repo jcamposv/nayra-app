@@ -131,6 +131,18 @@ export default function DownloadScreen() {
   );
   const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
   const abortSave = useRef<AbortController | null>(null);
+  const scroll = useRef<ScrollView>(null);
+
+  // El aviso del resultado (o del permiso) queda bajo los botones, al final
+  // de la lista: se baja hasta él para que no quede fuera de la pantalla.
+  useEffect(() => {
+    if (!outcome) return;
+    // Un cuadro después, cuando el aviso ya tiene alto.
+    const frame = requestAnimationFrame(() =>
+      scroll.current?.scrollToEnd({ animated: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [outcome]);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
   // cliente de qué sesión son las fotos que está a punto de descargar.
@@ -340,7 +352,7 @@ export default function DownloadScreen() {
         saved,
         failed,
         total,
-        album,
+        album: saver.album,
       });
       if (!controller.signal.aborted && failed === 0) {
         setSelecting(false);
@@ -416,6 +428,7 @@ export default function DownloadScreen() {
       </View>
 
       <ScrollView
+        ref={scroll}
         contentContainerStyle={[
           styles.content,
           { maxWidth: contentWidth },
