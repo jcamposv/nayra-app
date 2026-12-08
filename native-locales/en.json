@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSFaceIDUsageDescription": "Nayra uses Face ID to unlock your studio if you turn on the lock in Settings."
+    "NSFaceIDUsageDescription": "Nayra uses Face ID to unlock your studio if you turn on the lock in Settings.",
+    "NSPhotoLibraryAddUsageDescription": "Nayra saves your gallery photos to your phone when you tap “Save to Photos”.",
+    "NSPhotoLibraryUsageDescription": "Nayra doesn't read your photos: it only adds your gallery photos to your phone when you tap “Save to Photos”."
   }
 }
