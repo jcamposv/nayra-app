@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -12,7 +12,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Plus, Trash2 } from "lucide-react-native";
 
+import { fetchManifest } from "@/api/client";
 import { Button } from "@/components/button";
+import { CoverThumb } from "@/components/cover-thumb";
 import { Logo } from "@/components/logo";
 import {
   listSessions,
@@ -20,8 +22,12 @@ import {
   setActiveSession,
   type StoredSession,
 } from "@/lib/session";
+import { isCoverExpired } from "@/lib/cover";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
+
+/** Lado de la portada: fijo, la fila mide lo mismo con o sin imagen. */
+const COVER_SIZE = 56;
 
 /**
  * Las galerías guardadas en este dispositivo. Un cliente puede tener la de
@@ -32,11 +38,14 @@ export default function GalleriesScreen() {
   const { t } = useTranslation();
   const { contentWidth, isTablet } = useLayout();
   const [sessions, setSessions] = useState<StoredSession[]>([]);
+  // Galerías cuya portada ya se intentó re-firmar en esta visita.
+  const renewed = useRef<Set<string>>(new Set());
 
   // Al volver de una galería la lista se reordena por uso reciente.
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      renewed.current.clear();
       listSessions()
         .then((list) => {
           if (active) setSessions(list);
@@ -49,6 +58,27 @@ export default function GalleriesScreen() {
       };
     }, []),
   );
+
+  /**
+   * La portada no cargó. Si su firma caducó y los bytes no estaban en caché,
+   * se pide el manifiesto de esa galería, que trae una firma nueva y la deja
+   * guardada. Solo en este caso: pedir el manifiesto cuenta como visita (con
+   * ventana de 30 min por dispositivo), así que no se hace en cada fila.
+   */
+  const renewCover = useCallback((session: StoredSession) => {
+    if (!session.cover || !isCoverExpired(session.cover)) return;
+    if (renewed.current.has(session.galleryId)) return;
+    renewed.current.add(session.galleryId);
+    fetchManifest(session)
+      .then(({ session: next }) => {
+        setSessions((list) =>
+          list.map((s) => (s.galleryId === next.galleryId ? { ...s, cover: next.cover } : s)),
+        );
+      })
+      // Sin red o sesión vencida: se queda el marcador. Abrir la galería
+      // resuelve la sesión como siempre.
+      .catch((cause) => console.warn("No se pudo renovar la portada", cause));
+  }, []);
 
   const open = useCallback(async (galleryId: string) => {
     await setActiveSession(galleryId);
@@ -102,6 +132,11 @@ export default function GalleriesScreen() {
                   pressed && styles.cardPressed,
                 ]}
               >
+                <CoverThumb
+                  url={session.cover?.url}
+                  size={COVER_SIZE}
+                  onError={() => renewCover(session)}
+                />
                 <View style={styles.cardText}>
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {session.galleryTitle}

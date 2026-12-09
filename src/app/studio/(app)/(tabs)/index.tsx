@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { useTranslation } from "react-i18next";
 
@@ -14,6 +14,7 @@ import {
   getPushStatus,
   pushInviteSeen,
 } from "@/lib/studio/push";
+import { isListStale } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
 import { useErrorText } from "@/lib/studio/use-resource";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
@@ -116,9 +117,12 @@ export default function StudioGalleriesScreen() {
   const [error, setError] = useState<unknown>(null);
   const [moreError, setMoreError] = useState<unknown>(null);
   const seq = useRef(0);
+  // Cuándo llegó la primera página: las portadas vienen firmadas por ~2 h.
+  const loadedAt = useRef<number | null>(null);
 
   const applyFirst = useCallback((id: number, page: Awaited<ReturnType<typeof listGalleries>>) => {
     if (id !== seq.current) return;
+    loadedAt.current = Date.now();
     setItems(page.galleries);
     setCursor(page.nextCursor);
     setDone(page.nextCursor === null);
@@ -184,6 +188,14 @@ export default function StudioGalleriesScreen() {
     seenGeneration.current = generation;
     if (failed) void fetchFirst();
   }, [generation, failed, fetchFirst]);
+
+  // Al volver a la pestaña con las firmas de las portadas ya caducadas, se
+  // re-pide la lista sin vaciarla. Los bytes ya bajados salen de la caché.
+  useFocusEffect(
+    useCallback(() => {
+      if (loadedAt.current !== null && isListStale(loadedAt.current)) void fetchFirst();
+    }, [fetchFirst]),
+  );
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
 

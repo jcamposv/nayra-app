@@ -1,6 +1,8 @@
 import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
+import type { CoverThumb } from "@/lib/cover";
+
 /**
  * Sesiones del cliente en el dispositivo. Nada de esto existe en el servidor:
  * el backend no guarda ninguna fila por sesión, solo firma un payload que
@@ -24,6 +26,11 @@ export type StoredSession = {
   studioName: string;
   /** Para ordenar la lista por uso más reciente. */
   openedAt: string;
+  /**
+   * Miniatura de portada del último manifiesto, para la lista de galerías.
+   * `null`: la galería no tiene; ausente: aún no se ha pedido.
+   */
+  cover?: CoverThumb | null;
 };
 
 let cachedDeviceId: string | null = null;
@@ -106,6 +113,18 @@ export async function saveSession(session: StoredSession): Promise<void> {
     JSON.stringify(session),
   );
   await SecureStore.setItemAsync(ACTIVE_KEY, session.galleryId);
+}
+
+/**
+ * Reescribe una galería ya guardada sin volverla la activa: la lista
+ * refresca portadas de galerías que el cliente no está mirando.
+ */
+export async function updateSession(session: StoredSession): Promise<void> {
+  if (!(await readSession(session.galleryId))) return;
+  await SecureStore.setItemAsync(
+    sessionKey(session.galleryId),
+    JSON.stringify(session),
+  );
 }
 
 export async function setActiveSession(galleryId: string): Promise<void> {

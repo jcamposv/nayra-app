@@ -194,6 +194,11 @@ export type StudioGallery = {
   createdAt: string;
   publishedAt: string | null;
   expiresAt: string | null;
+  /**
+   * Miniatura de 640px de la portada, firmada (~2 h). `null` sin fotos
+   * listas; ausente en backends anteriores.
+   */
+  coverUrl?: string | null;
   selection: {
     state: SelectionState;
     count: number;
