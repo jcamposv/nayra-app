@@ -1,2 +1,14 @@
 nodeLinker: hoisted
 minimumReleaseAge: 1440
+# Transitivas de herramientas de build (expo, eslint, react-native) con
+# versiones parcheadas. Subir el mínimo aquí si aparecen avisos nuevos.
+overrides:
+  "cross-spawn@^7": "^7.1.1"
+  "shell-quote@^1": "^1.11.0"
+  "node-forge@^1": "^1.4.1"
+  "compression@^1": "^1.8.2"
+  "decode-uri-component@^0.2": "^0.5.1"
+  "source-map-js@^1": "^1.2.2"
+  "zod@^4": "^4.6.6"
+  "ws@^8": "^8.23.0"
+  "ws@^7": "^7.5.14"
