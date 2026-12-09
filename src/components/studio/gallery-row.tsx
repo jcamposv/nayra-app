@@ -3,10 +3,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Download, Eye, Heart, KeyRound, type LucideIcon } from "lucide-react-native";
 
+import { CoverThumb } from "@/components/cover-thumb";
 import { StatusDot } from "@/components/protected-line";
 import type { StudioGallery } from "@/api/studio";
 import { formatDateTime } from "@/lib/studio/format";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
+
+/** Lado de la portada: fijo, la fila mide lo mismo con o sin imagen. */
+const COVER_SIZE = 64;
 
 function Stat({ icon: Icon, value }: { icon: LucideIcon; value: number }) {
   return (
@@ -67,6 +71,7 @@ export const GalleryRow = memo(function GalleryRow({
       onPress={() => onOpen(gallery.id)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      <CoverThumb id={gallery.id} url={gallery.coverUrl} size={COVER_SIZE} />
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>
           {gallery.title}

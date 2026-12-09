@@ -2,8 +2,10 @@ import {
   getActiveSession,
   getDeviceId,
   saveSession,
+  updateSession,
   type StoredSession,
 } from "@/lib/session";
+import { nextCover, sameCover } from "@/lib/cover";
 
 /**
  * Cliente de `/api/client/v1`. La app nunca habla con Supabase ni con R2
@@ -129,6 +131,10 @@ export type Manifest = {
     expiresAt: string | null;
     selectionSubmittedAt: string | null;
     hasCover: boolean;
+    /** Aditivo: `false` = solo entrega, sin corazón ni envío. */
+    favoritesEnabled?: boolean;
+    /** Aditivo: miniatura de portada (~640px, con las marcas del cliente). */
+    coverThumb?: SignedUrl | null;
   };
   studio: { name: string; logoUrl: string | null; branded: boolean };
   photos: PhotoMeta[];
@@ -140,21 +146,25 @@ export type Manifest = {
 /**
  * El manifiesto puede traer una sesión renovada (renovación deslizante); se
  * guarda al vuelo para que el cliente activo nunca vuelva a teclear su código.
+ * También se guarda la portada, para pintarla en la lista de galerías. Solo
+ * se escribe si algo cambió: la firma de la portada es estable por ventanas
+ * de 30 min, así que no se reescribe el almacenamiento en cada arranque.
  */
 export async function fetchManifest(session: StoredSession): Promise<{
   manifest: Manifest;
   session: StoredSession;
 }> {
   const manifest = await request<Manifest>("/gallery", { token: session.token });
-  let next = session;
-  if (manifest.session) {
-    next = {
-      ...session,
-      token: manifest.session.token,
-      expiresAt: manifest.session.expiresAt,
-    };
-    await saveSession(next);
-  }
+  const cover = nextCover(session.cover, manifest.gallery.coverThumb);
+  if (!manifest.session && sameCover(session.cover, cover)) return { manifest, session };
+  const next: StoredSession = {
+    ...session,
+    ...(manifest.session
+      ? { token: manifest.session.token, expiresAt: manifest.session.expiresAt }
+      : {}),
+    cover,
+  };
+  await updateSession(next);
   return { manifest, session: next };
 }
 

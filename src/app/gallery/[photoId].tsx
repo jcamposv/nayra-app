@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Heart, X } from "lucide-react-native";
 
 import { fetchPreview, type PhotoMeta } from "@/api/client";
+import { favoritesOn } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import { ProtectedLine } from "@/components/protected-line";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
@@ -140,7 +141,10 @@ export default function PhotoViewerScreen() {
 
   const current = photos[index];
   const isSelected = current ? selected.has(current.id) : false;
-  const locked = manifest?.gallery.selectionSubmittedAt != null;
+  // Selección enviada o galería de solo entrega: sin corazón.
+  const locked =
+    manifest?.gallery.selectionSubmittedAt != null ||
+    (manifest ? !favoritesOn(manifest.gallery) : false);
 
   return (
     <View

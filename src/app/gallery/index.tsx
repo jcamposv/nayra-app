@@ -21,6 +21,7 @@ import { GalleryMenu } from "@/components/gallery-menu";
 import { PhotoTile } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
+import { favoritesOn } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
 import {
@@ -64,7 +65,9 @@ export default function GalleryGridScreen() {
   const [chosenFilter, setFilter] = useState<Filter>("all");
   // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
   // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
-  const filter: Filter = selected.size > 0 ? chosenFilter : "all";
+  // Galería de solo entrega: sin corazón, pestañas ni envío de selección.
+  const favorites = manifest ? favoritesOn(manifest.gallery) : true;
+  const filter: Filter = favorites && selected.size > 0 ? chosenFilter : "all";
   // Y se olvida la elección (ajuste durante el render, sin efecto): al
   // marcar otra favorita no se salta solo a «Favoritas».
   if (selected.size === 0 && chosenFilter !== "all") setFilter("all");
@@ -96,6 +99,7 @@ export default function GalleryGridScreen() {
   }, []);
 
   const submitted = manifest?.gallery.selectionSubmittedAt != null;
+  const locked = submitted || !favorites;
 
   const onToggle = useCallback(
     async (id: string) => {
@@ -131,14 +135,14 @@ export default function GalleryGridScreen() {
           columnWidth={columnWidth}
           ratio={ratio}
           gap={GAP}
-          locked={submitted}
+          locked={locked}
           onOpen={onOpen}
           onToggle={onToggle}
           onError={markStale}
         />
       );
     },
-    [urls, selected, columnWidth, submitted, onOpen, onToggle, markStale],
+    [urls, selected, columnWidth, locked, onOpen, onToggle, markStale],
   );
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
@@ -228,7 +232,7 @@ export default function GalleryGridScreen() {
       {/* Pestañas siempre que haya fotos, como en la maqueta. Sin favoritas
           «Favoritas» queda desactivada y se vuelve a «Todas»: quitar la
           última no deja al cliente en una lista vacía. */}
-      {all.length > 0 ? (
+      {favorites && all.length > 0 ? (
         <View style={styles.tabs} accessibilityRole="tablist">
           {(["all", "favorites"] as const).map((key) => {
             const active = filter === key;
@@ -287,18 +291,25 @@ export default function GalleryGridScreen() {
       ) : null}
 
       <View style={styles.bar}>
-        <View style={styles.barRow}>
-          <Text style={styles.counter} numberOfLines={2} accessibilityLiveRegion="polite">
-            {submitted ? t("gallery.submittedHint") : counter}
-          </Text>
+        {favorites ? (
+          <View style={styles.barRow}>
+            <Text style={styles.counter} numberOfLines={2} accessibilityLiveRegion="polite">
+              {submitted ? t("gallery.submittedHint") : counter}
+            </Text>
+            <Button
+              label={submitted ? t("download.toggle") : t("gallery.submit")}
+              onPress={() =>
+                router.push(submitted ? "/gallery/download" : "/gallery/submit")
+              }
+              disabled={!submitted && count === 0}
+            />
+          </View>
+        ) : (
           <Button
-            label={submitted ? t("download.toggle") : t("gallery.submit")}
-            onPress={() =>
-              router.push(submitted ? "/gallery/download" : "/gallery/submit")
-            }
-            disabled={!submitted && count === 0}
+            label={t("download.toggle")}
+            onPress={() => router.push("/gallery/download")}
           />
-        </View>
+        )}
         <ProtectedLine withIcon style={styles.protected} />
       </View>
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { useTranslation } from "react-i18next";
 
@@ -14,11 +14,15 @@ import {
   getPushStatus,
   pushInviteSeen,
 } from "@/lib/studio/push";
+import { isListStale, mergeCoverUrls } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
 import { useErrorText } from "@/lib/studio/use-resource";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
+
+/** Tope del endpoint: re-firmar portadas recorre la lista en pocos viajes. */
+const COVER_PAGE = 200;
 
 /**
  * Invitación a activar avisos. El permiso del sistema se pide aquí, después
@@ -116,9 +120,12 @@ export default function StudioGalleriesScreen() {
   const [error, setError] = useState<unknown>(null);
   const [moreError, setMoreError] = useState<unknown>(null);
   const seq = useRef(0);
+  // Cuándo llegó la primera página: las portadas vienen firmadas por ~2 h.
+  const loadedAt = useRef<number | null>(null);
 
   const applyFirst = useCallback((id: number, page: Awaited<ReturnType<typeof listGalleries>>) => {
     if (id !== seq.current) return;
+    loadedAt.current = Date.now();
     setItems(page.galleries);
     setCursor(page.nextCursor);
     setDone(page.nextCursor === null);
@@ -184,6 +191,56 @@ export default function StudioGalleriesScreen() {
     seenGeneration.current = generation;
     if (failed) void fetchFirst();
   }, [generation, failed, fetchFirst]);
+
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const renewing = useRef(false);
+
+  /**
+   * Re-firma las portadas de lo ya cargado sin tocar la paginación: recorre
+   * la lista hasta cubrir las filas que hay (de 200 en 200) y solo cambia
+   * `coverUrl`. No se pierden páginas ni el scroll. Si mientras tanto se tiró
+   * para refrescar, ese resultado manda y esto se descarta.
+   */
+  const renewCovers = useCallback(async () => {
+    if (renewing.current) return;
+    renewing.current = true;
+    const id = seq.current;
+    const startedAt = Date.now();
+    try {
+      const pending = new Set(itemsRef.current.map((g) => g.id));
+      const maxPages = Math.ceil(pending.size / COVER_PAGE) + 1;
+      const fresh: StudioGallery[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < maxPages && pending.size > 0; page++) {
+        const result = await listGalleries(cursor, COVER_PAGE);
+        if (id !== seq.current) return;
+        for (const gallery of result.galleries) {
+          fresh.push(gallery);
+          pending.delete(gallery.id);
+        }
+        cursor = result.nextCursor;
+        if (cursor === null) break;
+      }
+      setItems((prev) => mergeCoverUrls(prev, fresh));
+      loadedAt.current = startedAt;
+    } catch (cause) {
+      // Sin red: siguen las portadas en caché; se reintenta en el próximo foco.
+      console.warn("No se pudieron renovar las portadas", cause);
+    } finally {
+      renewing.current = false;
+    }
+  }, []);
+
+  // Al volver a la pestaña con las firmas de las portadas ya caducadas, se
+  // re-firman. Los bytes ya bajados salen de la caché.
+  useFocusEffect(
+    useCallback(() => {
+      if (loadedAt.current !== null && isListStale(loadedAt.current)) void renewCovers();
+    }, [renewCovers]),
+  );
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
 
