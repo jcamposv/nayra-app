@@ -7,18 +7,20 @@ import { coverCacheKey } from "@/lib/cover";
 import { colors, radius } from "@/lib/theme";
 
 type Props = {
+  /** Lo que se devuelve en `onError`: el padre pasa un callback estable. */
+  id: string;
   url: string | null | undefined;
   /** Lado del cuadro: tamaño fijo para que la fila no salte al cargar. */
   size: number;
   /** La carga falló (p. ej. firma caducada y nada en caché). */
-  onError?: () => void;
+  onError?: (id: string) => void;
 };
 
 /**
  * Miniatura de portada de una fila de galerías. Decorativa: el título ya
  * nombra la galería, así que el lector de pantalla no la anuncia.
  */
-export const CoverThumb = memo(function CoverThumb({ url, size, onError }: Props) {
+export const CoverThumb = memo(function CoverThumb({ id, url, size, onError }: Props) {
   // Se recuerda qué URL falló: si llega una firma nueva, se vuelve a probar.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const box = { width: size, height: size };
@@ -31,12 +33,12 @@ export const CoverThumb = memo(function CoverThumb({ url, size, onError }: Props
           // La firma rota; la ruta no. Ver `coverCacheKey`.
           source={{ uri: url, cacheKey: coverCacheKey(url) }}
           cachePolicy="memory-disk"
-          recyclingKey={url}
+          recyclingKey={coverCacheKey(url)}
           contentFit="cover"
           transition={140}
           onError={() => {
             setFailedUrl(url);
-            onError?.();
+            onError?.(id);
           }}
           style={StyleSheet.absoluteFill}
         />

@@ -71,7 +71,7 @@ export const GalleryRow = memo(function GalleryRow({
       onPress={() => onOpen(gallery.id)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <CoverThumb url={gallery.coverUrl} size={COVER_SIZE} />
+      <CoverThumb id={gallery.id} url={gallery.coverUrl} size={COVER_SIZE} />
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>
           {gallery.title}

@@ -7,6 +7,7 @@ import {
   favoritesOn,
   isCoverExpired,
   isListStale,
+  mergeCoverUrls,
   nextCover,
   sameCover,
   STUDIO_LIST_TTL_MS,
@@ -92,6 +93,36 @@ describe("sameCover", () => {
     assert.equal(sameCover(a, { ...a, url: "https://r2/a?s=2" }), false);
     assert.equal(sameCover(undefined, null), false);
     assert.equal(sameCover(null, a), false);
+  });
+});
+
+describe("mergeCoverUrls", () => {
+  const a = { id: "a", title: "A", coverUrl: "https://r2/a?s=1" };
+  const b = { id: "b", title: "B", coverUrl: null };
+  const c = { id: "c", title: "C", coverUrl: "https://r2/c?s=1" };
+
+  it("cambia solo la URL y conserva orden, campos e identidad del resto", () => {
+    const next = mergeCoverUrls([a, b, c], [{ id: "a", coverUrl: "https://r2/a?s=2" }]);
+    assert.deepEqual(next.map((g) => g.id), ["a", "b", "c"]);
+    assert.equal(next[0].coverUrl, "https://r2/a?s=2");
+    assert.equal(next[0].title, "A");
+    assert.equal(next[1], b);
+    assert.equal(next[2], c);
+  });
+
+  it("ignora galerías que no están cargadas y no añade filas", () => {
+    const next = mergeCoverUrls([a], [{ id: "z", coverUrl: "https://r2/z" }]);
+    assert.equal(next.length, 1);
+  });
+
+  it("devuelve la misma lista si nada cambió o el backend no envía el campo", () => {
+    const items = [a, b];
+    assert.equal(mergeCoverUrls(items, [{ id: "a", coverUrl: a.coverUrl }]), items);
+    assert.equal(mergeCoverUrls(items, [{ id: "a" }]), items);
+  });
+
+  it("aplica null cuando la galería se queda sin portada", () => {
+    assert.equal(mergeCoverUrls([a], [{ id: "a", coverUrl: null }])[0].coverUrl, null);
   });
 });
 

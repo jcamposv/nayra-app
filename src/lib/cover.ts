@@ -61,6 +61,31 @@ export function sameCover(
   return a.url === b.url;
 }
 
+/**
+ * Pone las `coverUrl` recién firmadas en la lista ya cargada, sin tocar el
+ * resto de campos ni el orden (no se pierden páginas ni scroll). Las filas
+ * que no cambian conservan su identidad, así sus filas memo no re-renderizan;
+ * si nada cambió devuelve la misma lista.
+ */
+export function mergeCoverUrls<T extends { id: string; coverUrl?: string | null }>(
+  items: T[],
+  fresh: { id: string; coverUrl?: string | null }[],
+): T[] {
+  const urls = new Map<string, string | null>();
+  for (const item of fresh) {
+    if (item.coverUrl !== undefined) urls.set(item.id, item.coverUrl);
+  }
+  let changed = false;
+  const next = items.map((item) => {
+    if (!urls.has(item.id)) return item;
+    const coverUrl = urls.get(item.id) ?? null;
+    if (coverUrl === item.coverUrl) return item;
+    changed = true;
+    return { ...item, coverUrl };
+  });
+  return changed ? next : items;
+}
+
 /** Sin el campo (backend anterior) las favoritas siguen activas. */
 export function favoritesOn(gallery: { favoritesEnabled?: boolean }): boolean {
   return gallery.favoritesEnabled !== false;

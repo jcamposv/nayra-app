@@ -14,12 +14,15 @@ import {
   getPushStatus,
   pushInviteSeen,
 } from "@/lib/studio/push";
-import { isListStale } from "@/lib/cover";
+import { isListStale, mergeCoverUrls } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
 import { useErrorText } from "@/lib/studio/use-resource";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
+
+/** Tope del endpoint: re-firmar portadas recorre la lista en pocos viajes. */
+const COVER_PAGE = 200;
 
 /**
  * Invitación a activar avisos. El permiso del sistema se pide aquí, después
@@ -189,12 +192,54 @@ export default function StudioGalleriesScreen() {
     if (failed) void fetchFirst();
   }, [generation, failed, fetchFirst]);
 
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const renewing = useRef(false);
+
+  /**
+   * Re-firma las portadas de lo ya cargado sin tocar la paginación: recorre
+   * la lista hasta cubrir las filas que hay (de 200 en 200) y solo cambia
+   * `coverUrl`. No se pierden páginas ni el scroll. Si mientras tanto se tiró
+   * para refrescar, ese resultado manda y esto se descarta.
+   */
+  const renewCovers = useCallback(async () => {
+    if (renewing.current) return;
+    renewing.current = true;
+    const id = seq.current;
+    const startedAt = Date.now();
+    try {
+      const pending = new Set(itemsRef.current.map((g) => g.id));
+      const maxPages = Math.ceil(pending.size / COVER_PAGE) + 1;
+      const fresh: StudioGallery[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < maxPages && pending.size > 0; page++) {
+        const result = await listGalleries(cursor, COVER_PAGE);
+        if (id !== seq.current) return;
+        for (const gallery of result.galleries) {
+          fresh.push(gallery);
+          pending.delete(gallery.id);
+        }
+        cursor = result.nextCursor;
+        if (cursor === null) break;
+      }
+      setItems((prev) => mergeCoverUrls(prev, fresh));
+      loadedAt.current = startedAt;
+    } catch (cause) {
+      // Sin red: siguen las portadas en caché; se reintenta en el próximo foco.
+      console.warn("No se pudieron renovar las portadas", cause);
+    } finally {
+      renewing.current = false;
+    }
+  }, []);
+
   // Al volver a la pestaña con las firmas de las portadas ya caducadas, se
-  // re-pide la lista sin vaciarla. Los bytes ya bajados salen de la caché.
+  // re-firman. Los bytes ya bajados salen de la caché.
   useFocusEffect(
     useCallback(() => {
-      if (loadedAt.current !== null && isListStale(loadedAt.current)) void fetchFirst();
-    }, [fetchFirst]),
+      if (loadedAt.current !== null && isListStale(loadedAt.current)) void renewCovers();
+    }, [renewCovers]),
   );
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
