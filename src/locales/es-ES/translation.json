@@ -30,9 +30,9 @@
       "selected_other": "Guardar {{count}} fotos en el móvil",
       "chooseHint": "Toca las fotos que quieres guardar en el móvil.",
       "progressLabel": "Guardando fotos en tu móvil",
-      "done_one": "Listo: {{count}} foto guardada en las fotos de tu móvil.",
-      "done_many": "Listo: {{count}} fotos guardadas en las fotos de tu móvil.",
-      "done_other": "Listo: {{count}} fotos guardadas en las fotos de tu móvil.",
+      "done_one": "Listo: {{count}} foto guardada en tu móvil.",
+      "done_many": "Listo: {{count}} fotos guardadas en tu móvil.",
+      "done_other": "Listo: {{count}} fotos guardadas en tu móvil.",
       "doneAlbum_one": "Listo: {{count}} foto guardada en tu móvil, en el álbum «{{album}}».",
       "doneAlbum_many": "Listo: {{count}} fotos guardadas en tu móvil, en el álbum «{{album}}».",
       "doneAlbum_other": "Listo: {{count}} fotos guardadas en tu móvil, en el álbum «{{album}}».",
@@ -78,7 +78,7 @@
       "recheck": "Ya he mejorado mi plan"
     },
     "lock": {
-      "body": "Desbloquea con tu cara o tu huella para ver tu estudio.",
+      "body": "Desbloquea con reconocimiento facial o huella para ver tu estudio.",
       "bodyBy": {
         "face": "Desbloquea con reconocimiento facial para ver tu estudio."
       }
