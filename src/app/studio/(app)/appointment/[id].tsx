@@ -58,7 +58,7 @@ type Picker = "date" | "start" | "end" | null;
  */
 export default function StudioAppointmentScreen() {
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const { me } = useStudio();
   const { contentWidth } = useLayout();
@@ -86,7 +86,7 @@ export default function StudioAppointmentScreen() {
   const [location, setLocation] = useState(existing?.location ?? "");
   const [mapsUrl, setMapsUrl] = useState(existing?.mapsUrl ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null));
+  const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null, i18n.language));
   const [deposit, setDeposit] = useState("");
   const [sendEmail, setSendEmail] = useState(false);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);

@@ -254,6 +254,7 @@ describe("montos", () => {
   it("vuelve a texto editable", () => {
     assert.equal(centsToInput(150_000), "1500");
     assert.equal(centsToInput(150_050), "1500.50");
+    assert.equal(centsToInput(150_050, "es-ES"), "1500,50");
     assert.equal(centsToInput(null), "");
   });
 });

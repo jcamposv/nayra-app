@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSPhotoLibraryAddUsageDescription": "Nayra guarda en tu móvil las fotos de tu galería cuando tocas «Guardar en el móvil».",
+    "NSPhotoLibraryUsageDescription": "Nayra no lee tus fotos: solo añade a tu móvil las de tu galería cuando tocas «Guardar en el móvil»."
+  }
+}

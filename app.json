@@ -130,6 +130,7 @@
     "owner": "jcamposv",
     "locales": {
       "es": "./native-locales/es.json",
+      "es-ES": "./native-locales/es-ES.json",
       "pt-BR": "./native-locales/pt-BR.json",
       "en": "./native-locales/en.json"
     }
