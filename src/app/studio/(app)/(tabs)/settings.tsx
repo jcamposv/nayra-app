@@ -50,6 +50,7 @@ const KINDS: Kind[] = [
   "selectionSubmitted",
   "extraPhotosRequested",
   "downloadActivity",
+  "galleryActivity",
   "paymentRecorded",
   "appointmentReminder",
 ];

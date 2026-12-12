@@ -124,6 +124,9 @@
       }
     },
     "settings": {
+      "kindHints": {
+        "galleryActivity": "Cuando un cliente abre la galería por primera vez o descarga todas las fotos."
+      },
       "biometrics": "Bloquear con huella o reconocimiento facial",
       "biometricsBy": {
         "face": "Bloquear con reconocimiento facial"

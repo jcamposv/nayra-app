@@ -462,6 +462,7 @@
         "selectionSubmitted": "Seleção enviada",
         "extraPhotosRequested": "Fotos extras pedidas",
         "downloadActivity": "Downloads",
+        "galleryActivity": "Atividade da galeria",
         "paymentRecorded": "Pagamentos registrados",
         "appointmentReminder": "Compromissos de amanhã"
       },
@@ -469,6 +470,7 @@
         "selectionSubmitted": "Quando um cliente envia as favoritas.",
         "extraPhotosRequested": "Quando ele escolhe mais fotos que as incluídas.",
         "downloadActivity": "Quando um cliente usa um código de download.",
+        "galleryActivity": "Quando um cliente abre a galeria pela primeira vez ou baixa a galeria completa.",
         "paymentRecorded": "Quando um pagamento é registrado em Finanças.",
         "appointmentReminder": "Um aviso à tarde se você tiver compromissos no dia seguinte."
       },

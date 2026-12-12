@@ -20,6 +20,7 @@ import {
   fetchCover,
   redeemDownloadCode,
   refreshDownloads,
+  reportPhotoDownload,
   type DownloadItem,
   type Downloads,
 } from "@/api/client";
@@ -27,6 +28,10 @@ import { Button } from "@/components/button";
 import { ProtectedLine } from "@/components/protected-line";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
+import {
+  reportablePhotoId,
+  reportPhotoDownloadInBackground,
+} from "@/lib/photo-download-report";
 import { albumName, localFileName, splitSavable } from "@/lib/save-to-phone";
 import {
   clearTempFiles,
@@ -250,8 +255,16 @@ export default function DownloadScreen() {
     }
   }, [session, grant, applyLinks, t]);
 
+  /**
+   * Abre un enlace en el sistema. Con `photoIdOf` (una foto suelta, nunca el
+   * ZIP) se reporta la descarga cuando `openURL` resuelve —la app no sabe si
+   * el navegador terminó de bajarla—, en segundo plano y sin reintentos.
+   */
   const open = useCallback(
-    async (pick: (links: Links) => string | null | undefined) => {
+    async (
+      pick: (links: Links) => string | null | undefined,
+      photoIdOf?: (links: Links) => string | null,
+    ) => {
       setError(null);
       const links = await freshLinks();
       if (!links) return;
@@ -259,11 +272,18 @@ export default function DownloadScreen() {
       if (!url) return;
       try {
         await Linking.openURL(url);
+        const token = session?.token;
+        if (photoIdOf && token && grant) {
+          reportPhotoDownloadInBackground(
+            (photoId) => reportPhotoDownload(token, grant, photoId),
+            photoIdOf(links),
+          );
+        }
       } catch {
         setError(t("errors.generic"));
       }
     },
-    [freshLinks, t],
+    [freshLinks, session, grant, t],
   );
 
   /**
@@ -314,7 +334,8 @@ export default function DownloadScreen() {
             stopped = true;
             break;
           }
-          const url = links.items.find((x) => x.name === item.name)?.url;
+          const link = links.items.find((x) => x.name === item.name);
+          const url = link?.url;
           try {
             if (!url) throw new Error(`Sin enlace para ${item.name}`);
             const file = await downloadToCache(
@@ -325,6 +346,16 @@ export default function DownloadScreen() {
             try {
               await saver.save(file);
               saved += 1;
+              // Ya quedó guardada: se reporta suelta, sin esperarla (el lote
+              // sigue bajando) y sin reintentos. Las fallidas/canceladas no
+              // llegan aquí; sin photoId (backend anterior) no hay reporte.
+              const token = session?.token;
+              if (token && grant) {
+                reportPhotoDownloadInBackground(
+                  (photoId) => reportPhotoDownload(token, grant, photoId),
+                  reportablePhotoId(link, item),
+                );
+              }
             } finally {
               if (file.exists) file.delete();
             }
@@ -359,7 +390,7 @@ export default function DownloadScreen() {
         setPicked(new Set());
       }
     },
-    [freshLinks, manifest?.studio.name, manifest?.gallery.title, t],
+    [freshLinks, manifest?.studio.name, manifest?.gallery.title, session, grant, t],
   );
 
   // Miniatura de cada original: la previsualización con marca de agua que la
@@ -472,7 +503,9 @@ export default function DownloadScreen() {
             <View style={styles.grid}>
               {items.map((item, i) => {
                 const label = t("download.photo", { number: i + 1 });
-                const photoId = item.code ? photoIdByCode.get(item.code) : undefined;
+                const photoId =
+                  item.photoId ??
+                  (item.code ? photoIdByCode.get(item.code) : undefined);
                 const thumb = photoId ? urls[photoId]?.url : undefined;
                 // Al elegir fotos, el toque marca en vez de abrir el enlace.
                 // Los RAW no se pueden elegir: no van a Fotos.
@@ -499,6 +532,11 @@ export default function DownloadScreen() {
                         : void open(
                             (links) =>
                               links.items.find((x) => x.name === item.name)?.url,
+                            (links) =>
+                              reportablePhotoId(
+                                links.items.find((x) => x.name === item.name),
+                                item,
+                              ),
                           )
                     }
                     style={({ pressed }) => [
