@@ -7,6 +7,7 @@ import * as SecureStore from "expo-secure-store";
 
 import { registerDevice, StudioApiError, unregisterDevice } from "@/api/studio";
 import i18n from "@/lib/i18n";
+import { registerWithLocaleFallback } from "@/lib/studio/device-locale";
 
 /**
  * Avisos push del fotógrafo (Expo). El permiso NO se pide al arrancar: se
@@ -113,7 +114,7 @@ export async function syncPushDevice(): Promise<SyncResult> {
     return "failed";
   }
   try {
-    await registerDevice({
+    await registerWithLocaleFallback(registerDevice, {
       expoPushToken: token,
       platform: Platform.OS === "ios" ? "ios" : "android",
       appVersion: Constants.expoConfig?.version ?? "0.0.0",

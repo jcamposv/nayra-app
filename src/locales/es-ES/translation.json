@@ -1,0 +1,134 @@
+{
+  "access": {
+    "title": "Introduce tu código",
+    "hint": "Tu fotógrafo te ha dado un código de 10 caracteres para abrir tu galería.",
+    "studioLink": "¿Eres fotógrafo? Entra en tu estudio"
+  },
+  "session": {
+    "expired": "Tu acceso ha caducado. Introduce tu código otra vez."
+  },
+  "gallery": {
+    "submitted": "Tu selección se ha enviado.",
+    "submittedHint": "Tu fotógrafo la ha recibido y te contactará para la entrega.",
+    "alreadySubmitted": "Ya has enviado tu selección.",
+    "notFound": "El enlace no es válido o la galería ha caducado. Pídele a tu fotógrafo un enlace nuevo."
+  },
+  "download": {
+    "hint": "Cuando tu fotógrafo confirme el pago, te dará un código de descarga para descargar tus originales sin marca de agua.",
+    "readyHint": "Toca una foto para guardarla. Si los enlaces caducan, se renuevan solos.",
+    "errors": {
+      "expired": "Este código ha caducado. Pídele uno nuevo a tu fotógrafo.",
+      "exhausted": "Este código ya ha alcanzado su límite de usos.",
+      "revokedError": "Este código se ha revocado."
+    },
+    "save": {
+      "all_one": "Guardar en el móvil ({{count}} foto)",
+      "all_many": "Guardar en el móvil ({{count}} fotos)",
+      "all_other": "Guardar en el móvil ({{count}} fotos)",
+      "selected_one": "Guardar {{count}} foto en el móvil",
+      "selected_many": "Guardar {{count}} fotos en el móvil",
+      "selected_other": "Guardar {{count}} fotos en el móvil",
+      "chooseHint": "Toca las fotos que quieres guardar en el móvil.",
+      "progressLabel": "Guardando fotos en tu móvil",
+      "done_one": "Listo: {{count}} foto guardada en tu móvil.",
+      "done_many": "Listo: {{count}} fotos guardadas en tu móvil.",
+      "done_other": "Listo: {{count}} fotos guardadas en tu móvil.",
+      "doneAlbum_one": "Listo: {{count}} foto guardada en tu móvil, en el álbum «{{album}}».",
+      "doneAlbum_many": "Listo: {{count}} fotos guardadas en tu móvil, en el álbum «{{album}}».",
+      "doneAlbum_other": "Listo: {{count}} fotos guardadas en tu móvil, en el álbum «{{album}}».",
+      "partial_one": "Se ha guardado {{count}} de {{total}} fotos en tu móvil.",
+      "partial_many": "Se han guardado {{count}} de {{total}} fotos en tu móvil.",
+      "partial_other": "Se han guardado {{count}} de {{total}} fotos en tu móvil.",
+      "cancelled": "No se ha guardado ninguna foto. Puedes intentarlo de nuevo cuando quieras.",
+      "failed_one": "{{count}} foto no se ha podido guardar. Revisa tu conexión e inténtalo de nuevo.",
+      "failed_many": "{{count}} fotos no se han podido guardar. Revisa tu conexión e inténtalo de nuevo.",
+      "failed_other": "{{count}} fotos no se han podido guardar. Revisa tu conexión e inténtalo de nuevo.",
+      "denied": "Nayra no tiene permiso para guardar fotos en tu móvil. Actívalo en los ajustes del móvil y vuelve a intentarlo.",
+      "openSettings": "Abrir los ajustes",
+      "skipped_one": "{{count}} archivo no se puede guardar en el móvil (RAW u otro formato). Descárgalo con su enlace.",
+      "skipped_many": "{{count}} archivos no se pueden guardar en el móvil (RAW u otro formato). Descárgalos con sus enlaces.",
+      "skipped_other": "{{count}} archivos no se pueden guardar en el móvil (RAW u otro formato). Descárgalos con sus enlaces."
+    }
+  },
+  "errors": {
+    "offline": "Sin conexión. Revisa tu conexión a internet e inténtalo de nuevo."
+  },
+  "menu": {
+    "exitHint": "Tendrás que introducir tu código otra vez."
+  },
+  "galleries": {
+    "add": "Introducir otro código"
+  },
+  "studio": {
+    "common": {
+      "done": "Hecho"
+    },
+    "login": {
+      "title": "Entra en tu estudio",
+      "hint": "Usa la misma cuenta con la que entras en Nayra en la web.",
+      "unconfirmed": "Confirma tu correo desde el enlace que te hemos enviado y vuelve a intentarlo.",
+      "expired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+      "forgot": "¿Has olvidado tu contraseña?"
+    },
+    "blocked": {
+      "emailUnverifiedBody": "Para seguir usando Nayra, confirma tu correo desde el enlace que te hemos enviado. Puedes reenviarlo desde la web.",
+      "retry": "Ya lo he hecho, reintentar"
+    },
+    "plan": {
+      "recheck": "Ya he mejorado mi plan"
+    },
+    "lock": {
+      "body": "Desbloquea con reconocimiento facial o huella para ver tu estudio.",
+      "bodyBy": {
+        "face": "Desbloquea con reconocimiento facial para ver tu estudio."
+      }
+    },
+    "errors": {
+      "loadTitle": "No se ha podido cargar",
+      "unauthorized": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+      "conflict": {
+        "generic": "No se ha podido completar por una regla del estudio."
+      }
+    },
+    "push": {
+      "status": "Avisos en este móvil",
+      "deniedHint": "Actívalos en los ajustes del móvil.",
+      "tokenInUse": "Este móvil recibe los avisos de otra cuenta de Nayra. Cierra sesión en esa cuenta para recibirlos aquí.",
+      "failedTitle": "No se han podido activar los avisos",
+      "failedHint": "No hemos podido registrar este móvil para recibir avisos. Revisa tu conexión y toca para intentarlo de nuevo."
+    },
+    "galleryStatus": {
+      "expired": "Caducada"
+    },
+    "gallery": {
+      "expires": "Caduca",
+      "noExpiry": "Sin caducidad"
+    },
+    "codes": {
+      "empty": "Todavía no has creado códigos de descarga para esta galería.",
+      "expiresLabel": "Caduca en",
+      "noticeHeld": "No hemos avisado al cliente: confirma tu correo en la web para poder enviar avisos.",
+      "expiresOn": "Caduca el {{date}}",
+      "state": {
+        "expired": "Caducado"
+      }
+    },
+    "appointment": {
+      "needsEmail": "Añade su correo para avisarle.",
+      "needsPhone": "Añade su teléfono para avisarle.",
+      "noticeHeld": "No hemos avisado al cliente: confirma tu correo en la web para poder enviar avisos.",
+      "depositFailed": "No se ha podido registrar el anticipo. Regístralo desde Finanzas en la web.",
+      "clientReschedule": "El cliente ha pedido cambiar la cita",
+      "errors": {
+        "amount": "Escribe un importe válido, por ejemplo 1500 o 1500,50."
+      }
+    },
+    "settings": {
+      "biometrics": "Bloquear con huella o reconocimiento facial",
+      "biometricsBy": {
+        "face": "Bloquear con reconocimiento facial"
+      },
+      "signOutBody": "Dejarás de recibir avisos en este móvil."
+    }
+  }
+}

@@ -15,10 +15,11 @@ export function parseAmountToCents(input: string): number | null {
   return Number.isSafeInteger(cents) ? cents : NaN;
 }
 
-/** Centavos → texto editable ("1500.5" → "1500.50"), sin símbolo. */
-export function centsToInput(cents: number | null): string {
+/** Centavos → texto editable ("1500.50"; en es-ES "1500,50"), sin símbolo. */
+export function centsToInput(cents: number | null, locale?: string): string {
   if (cents === null) return "";
   const whole = Math.floor(cents / 100);
   const fraction = cents % 100;
-  return fraction === 0 ? String(whole) : `${whole}.${String(fraction).padStart(2, "0")}`;
+  const separator = locale === "es-ES" ? "," : ".";
+  return fraction === 0 ? String(whole) : `${whole}${separator}${String(fraction).padStart(2, "0")}`;
 }

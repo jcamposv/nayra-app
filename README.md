@@ -151,7 +151,8 @@ galería web.
 - Expo SDK 57 · React Native 0.86 · expo-router · TypeScript estricto
 - `expo-screen-capture` (protección) · `expo-secure-store` (sesión)
 - `expo-image` con `cacheKey` estable · `@shopify/flash-list`
-- react-i18next — español (fuente de verdad), portugués de Brasil e inglés
+- react-i18next — español (fuente de verdad), portugués de Brasil e inglés;
+  `es-ES` es una capa con solo lo que cambia en España
 - Modo fotógrafo: `@supabase/supabase-js`, `expo-notifications`,
   `expo-local-authentication`, `qrcode` (QR dibujado en SVG)
 
