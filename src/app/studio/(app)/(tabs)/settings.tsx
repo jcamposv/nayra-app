@@ -218,15 +218,26 @@ export default function StudioSettingsScreen() {
               />
             ) : (
               <>
-                {KINDS.map((kind) => (
-                  <ToggleRow
-                    key={kind}
-                    label={t(`studio.settings.kinds.${kind}`)}
-                    hint={t(`studio.settings.kindHints.${kind}`)}
-                    value={preferences[kind]}
-                    onChange={(value) => update({ [kind]: value })}
-                  />
-                ))}
+                {KINDS.map((kind) => {
+                  // Un backend anterior a galleryActivity no la devuelve: su
+                  // fila se oculta en vez de enseñar un interruptor apagado
+                  // cuyo PUT probablemente falle.
+                  if (
+                    kind === "galleryActivity" &&
+                    typeof preferences.galleryActivity !== "boolean"
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <ToggleRow
+                      key={kind}
+                      label={t(`studio.settings.kinds.${kind}`)}
+                      hint={t(`studio.settings.kindHints.${kind}`)}
+                      value={preferences[kind]}
+                      onChange={(value) => update({ [kind]: value })}
+                    />
+                  );
+                })}
                 <ToggleRow
                   label={t("studio.settings.quietHours")}
                   hint={t("studio.settings.quietHoursHint")}

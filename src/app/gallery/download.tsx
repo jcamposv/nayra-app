@@ -256,6 +256,23 @@ export default function DownloadScreen() {
   }, [session, grant, applyLinks, t]);
 
   /**
+   * Reporta una foto suelta ya descargada: un solo punto para la regla (con
+   * sesión y grant, sin esperarla, sin reintentos). Sin `photoId` —backend
+   * anterior— ni siquiera sale la petición.
+   */
+  const reportSaved = useCallback(
+    (photoId: string | null) => {
+      const token = session?.token;
+      if (!token || !grant) return;
+      reportPhotoDownloadInBackground(
+        (id) => reportPhotoDownload(token, grant, id),
+        photoId,
+      );
+    },
+    [session, grant],
+  );
+
+  /**
    * Abre un enlace en el sistema. Con `photoIdOf` (una foto suelta, nunca el
    * ZIP) se reporta la descarga cuando `openURL` resuelve —la app no sabe si
    * el navegador terminó de bajarla—, en segundo plano y sin reintentos.
@@ -272,18 +289,12 @@ export default function DownloadScreen() {
       if (!url) return;
       try {
         await Linking.openURL(url);
-        const token = session?.token;
-        if (photoIdOf && token && grant) {
-          reportPhotoDownloadInBackground(
-            (photoId) => reportPhotoDownload(token, grant, photoId),
-            photoIdOf(links),
-          );
-        }
+        if (photoIdOf) reportSaved(photoIdOf(links));
       } catch {
         setError(t("errors.generic"));
       }
     },
-    [freshLinks, session, grant, t],
+    [freshLinks, reportSaved, t],
   );
 
   /**
@@ -346,16 +357,9 @@ export default function DownloadScreen() {
             try {
               await saver.save(file);
               saved += 1;
-              // Ya quedó guardada: se reporta suelta, sin esperarla (el lote
-              // sigue bajando) y sin reintentos. Las fallidas/canceladas no
-              // llegan aquí; sin photoId (backend anterior) no hay reporte.
-              const token = session?.token;
-              if (token && grant) {
-                reportPhotoDownloadInBackground(
-                  (photoId) => reportPhotoDownload(token, grant, photoId),
-                  reportablePhotoId(link, item),
-                );
-              }
+              // Ya quedó guardada: se reporta suelta sin esperarla (el lote
+              // sigue bajando). Las fallidas/canceladas no llegan aquí.
+              reportSaved(reportablePhotoId(link, item));
             } finally {
               if (file.exists) file.delete();
             }
@@ -390,7 +394,7 @@ export default function DownloadScreen() {
         setPicked(new Set());
       }
     },
-    [freshLinks, manifest?.studio.name, manifest?.gallery.title, session, grant, t],
+    [freshLinks, manifest?.studio.name, manifest?.gallery.title, reportSaved, t],
   );
 
   // Miniatura de cada original: la previsualización con marca de agua que la

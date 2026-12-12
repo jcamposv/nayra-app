@@ -7,6 +7,7 @@ import {
 } from "@/lib/session";
 import { nextCover, sameCover } from "@/lib/cover";
 import { getStudioAccessToken } from "@/lib/studio/supabase";
+import { withinTimeout } from "@/lib/with-timeout";
 
 /**
  * Cliente de `/api/client/v1`. El modo cliente nunca habla con Supabase ni con
@@ -18,6 +19,18 @@ import { getStudioAccessToken } from "@/lib/studio/supabase";
  */
 
 const BASE = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+
+/**
+ * Tope para leer el token del fotógrafo: es opcional (solo evita contar al
+ * dueño) y `getSession()` puede refrescar el token con la red mala, así que
+ * nunca debe frenar el manifiesto ni un corazón. Pasado el tope se manda sin
+ * esa cabecera y el servidor trata la visita como un cliente más.
+ */
+const STUDIO_TOKEN_TIMEOUT_MS = 1_000;
+
+/** Tope del reporte de descarga suelta: va en segundo plano, pero un fetch
+ * colgado no debe dejar sockets abiertos compitiendo con los originales. */
+const PHOTO_DOWNLOAD_TIMEOUT_MS = 10_000;
 
 /** Códigos estables del backend; la app pone los textos. */
 export type ApiErrorCode =
@@ -59,30 +72,60 @@ type RequestOptions = {
    * servidor omite la métrica si esa cuenta es dueña de la galería.
    */
   studioToken?: boolean;
+  /** Señal del llamante; su abort se propaga a la petición. */
+  signal?: AbortSignal;
+  /** Corta la petición a los `ms` dados (AbortController interno). */
+  timeoutMs?: number;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, token, headers = {}, studioToken = false } = options;
+  const {
+    method = "GET",
+    body,
+    token,
+    headers = {},
+    studioToken = false,
+    signal,
+    timeoutMs,
+  } = options;
 
   let response: Response;
+  // Solo hay controller cuando alguien puede cortar: la señal del llamante o
+  // el tope. Sin ninguno, la petición sale como siempre.
+  const controller = signal || timeoutMs ? new AbortController() : null;
+  const abortFromCaller = () => controller?.abort();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const [deviceId, studioAccessToken] = await Promise.all([
       getDeviceId(),
-      studioToken ? getStudioAccessToken() : null,
+      studioToken
+        ? withinTimeout(getStudioAccessToken(), STUDIO_TOKEN_TIMEOUT_MS, null)
+        : null,
     ]);
-    response = await fetch(`${BASE}/api/client/v1${path}`, {
-      method,
-      headers: {
-        "X-Nayra-Device": deviceId,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...headers,
-        ...(studioAccessToken
-          ? { "X-Nayra-Studio-Access-Token": studioAccessToken }
-          : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    if (controller && timeoutMs) {
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    signal?.addEventListener("abort", abortFromCaller, { once: true });
+    if (signal?.aborted) controller?.abort();
+    try {
+      response = await fetch(`${BASE}/api/client/v1${path}`, {
+        method,
+        headers: {
+          "X-Nayra-Device": deviceId,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
+          ...(studioAccessToken
+            ? { "X-Nayra-Studio-Access-Token": studioAccessToken }
+            : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", abortFromCaller);
+    }
   } catch {
     throw new ApiError("offline");
   }
@@ -257,6 +300,7 @@ export function reportPhotoDownload(
     token,
     headers: { "X-Nayra-Grant": grant },
     studioToken: true,
+    timeoutMs: PHOTO_DOWNLOAD_TIMEOUT_MS,
   });
 }
 
