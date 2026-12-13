@@ -59,6 +59,30 @@
     "protected": "Galeria privada · protegida pela Nayra",
     "retry": "Tentar de novo"
   },
+  "sections": {
+    "other": "Mais fotos",
+    "count_one": "{{count}} foto",
+    "count_other": "{{count}} fotos"
+  },
+  "search": {
+    "open": "Buscar fotos",
+    "back": "Voltar para a galeria",
+    "label": "Buscar na galeria",
+    "placeholder": "Bolo, praia, alianças…",
+    "hint": "Busque por momento, lugar ou detalhe: “cerimônia”, “praia”, “bolo”. Com várias palavras, você verá as fotos que têm todas.",
+    "blank": "Digite pelo menos uma palavra, como “praia” ou “bolo”.",
+    "loading": "Buscando fotos",
+    "empty": "Não encontramos fotos com “{{q}}”.",
+    "emptyUnknown": "Não reconhecemos essas palavras. Tente um momento, um lugar ou um detalhe, como “festa”, “praia” ou “alianças”.",
+    "emptyTryFewer": "Tente com menos palavras.",
+    "matched_one": "Buscamos: {{words}} · {{count}} foto",
+    "matched_other": "Buscamos: {{words}} · {{count}} fotos",
+    "ignored": "Não usamos: {{words}}",
+    "errors": {
+      "unavailable": "A busca não está mais disponível nesta galeria.",
+      "tooMany": "Você fez muitas buscas seguidas. Espere um momento e tente de novo."
+    }
+  },
   "download": {
     "title": "Já tem seu código de download?",
     "hint": "Quando seu fotógrafo confirmar o pagamento, você receberá um código de download para baixar seus originais sem marca d'água.",

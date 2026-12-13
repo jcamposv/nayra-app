@@ -59,6 +59,30 @@
     "protected": "Private gallery · protected by Nayra",
     "retry": "Try again"
   },
+  "sections": {
+    "other": "More photos",
+    "count_one": "{{count}} photo",
+    "count_other": "{{count}} photos"
+  },
+  "search": {
+    "open": "Search photos",
+    "back": "Back to gallery",
+    "label": "Search the gallery",
+    "placeholder": "Cake, beach, rings…",
+    "hint": "Search by moment, place or detail: “ceremony”, “beach”, “cake”. With several words you’ll see the photos that have all of them.",
+    "blank": "Type at least one word, like “beach” or “cake”.",
+    "loading": "Searching photos",
+    "empty": "No photos found for “{{q}}”.",
+    "emptyUnknown": "We don’t recognize those words. Try a moment, a place or a detail, like “party”, “beach” or “rings”.",
+    "emptyTryFewer": "Try fewer words.",
+    "matched_one": "Searched: {{words}} · {{count}} photo",
+    "matched_other": "Searched: {{words}} · {{count}} photos",
+    "ignored": "Not used: {{words}}",
+    "errors": {
+      "unavailable": "Search is no longer available in this gallery.",
+      "tooMany": "Too many searches in a row. Wait a moment and try again."
+    }
+  },
   "download": {
     "title": "Do you have your download code?",
     "hint": "Once your photographer confirms payment, they'll give you a download code to get your originals without watermark.",

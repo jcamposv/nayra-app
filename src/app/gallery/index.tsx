@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,22 +7,32 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { FlashList, type ViewToken } from "@shopify/flash-list";
+import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Trans, useTranslation } from "react-i18next";
-import { ImageOff, Menu } from "lucide-react-native";
+import { ImageOff, Menu, Search } from "lucide-react-native";
 
 import type { PhotoMeta } from "@/api/client";
 import { Button } from "@/components/button";
 import { GalleryMenu } from "@/components/gallery-menu";
-import { PhotoTile } from "@/components/photo-tile";
+import { SectionBar } from "@/components/gallery/section-bar";
+import { SectionHeader } from "@/components/gallery/section-header";
+import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
 import { favoritesOn } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
+import {
+  groupBySection,
+  hasSections,
+  hasTitledGroup,
+  jumpStep,
+  type GalleryRow,
+} from "@/lib/gallery-sections";
+import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
 import { useLayout } from "@/lib/layout";
 import {
   colors,
@@ -38,12 +48,27 @@ const GAP = spacing.sm;
 /** Cuántas fotos más allá de lo visible se piden por adelantado. */
 const PREFETCH_MARGIN = 10;
 
-/** Proporción de reserva cuando el servidor aún no sabe el tamaño real. */
-const FALLBACK_RATIO = 3 / 4;
-
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 } as const;
 
 type Filter = "all" | "favorites";
+type Row = GalleryRow<PhotoMeta>;
+
+const NO_GROUPS: { sectionId: string; title: string | null; count: number; index: number }[] = [];
+
+/** Cada cuánto se mira si el salto desde un chip ya paró y dónde quedó. */
+const JUMP_POLL_MS = 80;
+
+const getItemType = (row: Row) => row.type;
+
+/** Las cabeceras de momento ocupan todas las columnas. */
+const overrideItemLayout = (
+  layout: { span?: number },
+  row: Row,
+  _index: number,
+  maxColumns: number,
+) => {
+  if (row.type === "header") layout.span = maxColumns;
+};
 
 export default function GalleryGridScreen() {
   const { t } = useTranslation();
@@ -57,11 +82,10 @@ export default function GalleryGridScreen() {
     urls,
     ensureUrls,
     markStale,
-    toggle,
     leave,
     retry,
   } = useGallery();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { notice, onToggle } = useFavoriteToggle();
   const [chosenFilter, setFilter] = useState<Filter>("all");
   // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
   // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
@@ -75,23 +99,114 @@ export default function GalleryGridScreen() {
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
 
-  const all = manifest?.photos ?? [];
-  const photos = useMemo(
-    () => (filter === "favorites" ? all.filter((p) => selected.has(p.id)) : all),
-    [all, filter, selected],
+  const all = useMemo(() => manifest?.photos ?? [], [manifest?.photos]);
+  const sections = manifest?.sections;
+  // Memos separados: marcar una favorita no rehace las filas por momentos.
+  const sectioned = useMemo(
+    () => (hasSections(sections) ? groupBySection(all, sections) : null),
+    [all, sections],
+  );
+  const flatRows = useMemo(
+    () => all.map((photo): Row => ({ type: "photo", key: photo.id, sectionId: "", photo })),
+    [all],
+  );
+  const favoriteRows = useMemo(
+    () => (filter === "favorites" ? flatRows.filter((row) => selected.has(row.key)) : flatRows),
+    [flatRows, filter, selected],
+  );
+  // Por momentos solo en «Todas» y con algún momento con título; «Favoritas»
+  // y las galerías sin momentos se ven como siempre.
+  const grouped =
+    filter === "all" && sectioned !== null && hasTitledGroup(sectioned.groups);
+  const rows = grouped ? sectioned.rows : favoriteRows;
+  const groups = grouped ? sectioned.groups : NO_GROUPS;
+
+  const listRef = useRef<FlashListRef<Row>>(null);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+  /**
+   * Salto en curso desde un chip: mientras dura, lo visible no cambia el chip
+   * activo. Cada salto lleva su número; el temporizador de un salto viejo no
+   * suelta el bloqueo de uno nuevo.
+   */
+  const jump = useRef<{ id: number; timer?: ReturnType<typeof setTimeout> }>({ id: 0 });
+  const jumping = useRef(false);
+  useEffect(
+    () => () => {
+      clearTimeout(jump.current.timer);
+      jumping.current = false;
+    },
+    [],
   );
 
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken<PhotoMeta>[] }) => {
-      if (viewableItems.length === 0) return;
+    ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
       const indexes = viewableItems
         .map((item) => item.index)
         .filter((i): i is number => i !== null);
-      const from = Math.max(0, Math.min(...indexes) - PREFETCH_MARGIN);
-      const to = Math.min(photos.length, Math.max(...indexes) + PREFETCH_MARGIN);
-      ensureUrls(photos.slice(from, to).map((photo) => photo.id));
+      if (indexes.length === 0) return;
+      const first = Math.min(...indexes);
+      const from = Math.max(0, first - PREFETCH_MARGIN);
+      const to = Math.min(rows.length, Math.max(...indexes) + PREFETCH_MARGIN);
+      const ids: string[] = [];
+      for (const row of rows.slice(from, to)) {
+        if (row.type === "photo") ids.push(row.photo.id);
+      }
+      ensureUrls(ids);
+      if (grouped && !jumping.current) setActiveSection(rows[first]?.sectionId ?? null);
     },
-    [ensureUrls, photos],
+    [ensureUrls, rows, grouped],
+  );
+
+  const releaseJump = useCallback(() => {
+    clearTimeout(jump.current.timer);
+    jumping.current = false;
+  }, []);
+
+  const onSelectSection = useCallback(
+    (sectionId: string) => {
+      const index = groups.find((group) => group.sectionId === sectionId)?.index;
+      const list = listRef.current;
+      if (index === undefined || !list) return;
+      const id = jump.current.id + 1;
+      clearTimeout(jump.current.timer);
+      jump.current = { id };
+      jumping.current = true;
+      setActiveSection(sectionId);
+
+      // Se salta al índice y, con la lista ya parada, se corrige con la
+      // posición medida de la cabecera (ver `jumpStep`).
+      const startedAt = Date.now();
+      let lastOffset = Number.NaN;
+      let fixes = 0;
+      const settle = () => {
+        // Otro salto más nuevo, o el cliente arrastró: este ya no manda.
+        if (jump.current.id !== id || !jumping.current) return;
+        const layout = list.getLayout(index);
+        const at = list.getAbsoluteLastScrollOffset();
+        const target = (layout?.y ?? at) + list.getFirstItemOffset();
+        const step = layout
+          ? jumpStep({
+              moved: at !== lastOffset,
+              at,
+              target,
+              fixes,
+              elapsedMs: Date.now() - startedAt,
+            })
+          : "done";
+        lastOffset = at;
+        if (step === "done") {
+          jumping.current = false;
+          return;
+        }
+        if (step === "fix") {
+          fixes += 1;
+          list.scrollToOffset({ offset: target, animated: true });
+        }
+        jump.current.timer = setTimeout(settle, JUMP_POLL_MS);
+      };
+      void list.scrollToIndex({ index, animated: true }).then(settle);
+    },
+    [groups],
   );
 
   const onOpen = useCallback((id: string) => {
@@ -101,31 +216,12 @@ export default function GalleryGridScreen() {
   const submitted = manifest?.gallery.selectionSubmittedAt != null;
   const locked = submitted || !favorites;
 
-  const onToggle = useCallback(
-    async (id: string) => {
-      const result = await toggle(id);
-      const message =
-        result === "limit_reached"
-          ? t("gallery.limitReached", {
-              count: manifest?.gallery.selectionLimit ?? 0,
-              limit: manifest?.gallery.selectionLimit ?? 0,
-            })
-          : result === "already_submitted"
-            ? t("gallery.alreadySubmitted")
-            : null;
-      if (message) {
-        setNotice(message);
-        setTimeout(() => setNotice(null), 2600);
-      }
-    },
-    [toggle, t, manifest?.gallery.selectionLimit],
-  );
-
   const renderItem = useCallback(
-    ({ item }: { item: PhotoMeta }) => {
-      // Cada tile respeta la proporción real de su foto: eso es lo que hace
-      // que la retícula sea masonry y no un mosaico de recortes cuadrados.
-      const ratio = item.w && item.h ? item.w / item.h : FALLBACK_RATIO;
+    ({ item: row }: { item: Row }) => {
+      if (row.type === "header") {
+        return <SectionHeader title={row.title} count={row.count} />;
+      }
+      const item = row.photo;
       return (
         <PhotoTile
           id={item.id}
@@ -133,7 +229,7 @@ export default function GalleryGridScreen() {
           code={item.code}
           selected={selected.has(item.id)}
           columnWidth={columnWidth}
-          ratio={ratio}
+          ratio={tileRatio(item)}
           gap={GAP}
           locked={locked}
           onOpen={onOpen}
@@ -145,7 +241,7 @@ export default function GalleryGridScreen() {
     [urls, selected, columnWidth, locked, onOpen, onToggle, markStale],
   );
 
-  const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
+  const keyExtractor = useCallback((row: Row) => row.key, []);
 
   if (loading) {
     return (
@@ -215,7 +311,19 @@ export default function GalleryGridScreen() {
           )}
         </View>
 
-        <View style={styles.iconButton} />
+        {gallery.searchEnabled ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("search.open")}
+            onPress={() => router.push("/gallery/search")}
+            hitSlop={8}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <Search size={24} color={colors.foreground} strokeWidth={1.25} />
+          </Pressable>
+        ) : (
+          <View style={styles.iconButton} />
+        )}
       </View>
 
       <View style={[styles.titleBlock, isTablet && styles.titleBlockTablet]}>
@@ -261,28 +369,47 @@ export default function GalleryGridScreen() {
         <View style={styles.rule} />
       )}
 
-      <FlashList
-        data={photos}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        numColumns={columns}
-        masonry
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={VIEWABILITY}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <Text style={styles.empty}>{t("gallery.empty")}</Text>
-        }
-        ListFooterComponent={
-          studio.branded ? null : (
-            <View style={styles.madeWith}>
-              <Text style={styles.madeWithText}>{t("gallery.madeWith")}</Text>
-              <Logo size={16} />
-            </View>
-          )
-        }
-      />
+      {grouped ? (
+        <SectionBar
+          items={groups}
+          active={activeSection ?? groups[0]?.sectionId ?? null}
+          onSelect={onSelectSection}
+        />
+      ) : null}
+
+      {/* Marco propio: FlashList 2.0.2 mide el offset de su primer ítem
+          contra su contenedor exterior y, colgada directamente de la
+          pantalla, le suma todo lo que hay encima (título, pestañas, chips).
+          Con ese offset de más, `scrollToIndex` aterrizaba desplazado. */}
+      <View style={styles.listFrame}>
+        <FlashList
+          ref={listRef}
+          data={rows}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          getItemType={getItemType}
+          overrideItemLayout={overrideItemLayout}
+          // Si el cliente arrastra a mitad de un salto, manda lo visible.
+          onScrollBeginDrag={releaseJump}
+          numColumns={columns}
+          masonry
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={VIEWABILITY}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <Text style={styles.empty}>{t("gallery.empty")}</Text>
+          }
+          ListFooterComponent={
+            studio.branded ? null : (
+              <View style={styles.madeWith}>
+                <Text style={styles.madeWithText}>{t("gallery.madeWith")}</Text>
+                <Logo size={16} />
+              </View>
+            )
+          }
+        />
+      </View>
 
       {notice ? (
         <View style={styles.notice} accessibilityRole="alert">
@@ -405,6 +532,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   tabTextActive: { color: colors.foreground },
+  listFrame: { flex: 1 },
   // Reserva para la barra fija de abajo: sin esto la última fila queda
   // debajo del contador y del botón.
   list: {

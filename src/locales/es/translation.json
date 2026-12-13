@@ -59,6 +59,30 @@
     "protected": "Galería privada · protegida por Nayra",
     "retry": "Reintentar"
   },
+  "sections": {
+    "other": "Más fotos",
+    "count_one": "{{count}} foto",
+    "count_other": "{{count}} fotos"
+  },
+  "search": {
+    "open": "Buscar fotos",
+    "back": "Volver a la galería",
+    "label": "Buscar en la galería",
+    "placeholder": "Pastel, playa, anillos…",
+    "hint": "Busca por momento, lugar o detalle: «ceremonia», «playa», «pastel». Con varias palabras verás las fotos que tienen todas.",
+    "blank": "Escribe al menos una palabra, como «playa» o «pastel».",
+    "loading": "Buscando fotos",
+    "empty": "No encontramos fotos con «{{q}}».",
+    "emptyUnknown": "No reconocemos esas palabras. Prueba con un momento, un lugar o un detalle, como «fiesta», «playa» o «anillos».",
+    "emptyTryFewer": "Prueba con menos palabras.",
+    "matched_one": "Buscamos: {{words}} · {{count}} foto",
+    "matched_other": "Buscamos: {{words}} · {{count}} fotos",
+    "ignored": "No usamos: {{words}}",
+    "errors": {
+      "unavailable": "La búsqueda ya no está disponible en esta galería.",
+      "tooMany": "Hiciste muchas búsquedas seguidas. Espera un momento e intenta de nuevo."
+    }
+  },
   "download": {
     "title": "¿Ya tienes tu código de descarga?",
     "hint": "Cuando tu fotógrafo confirme el pago, te dará un código de descarga para bajar tus originales sin marca de agua.",

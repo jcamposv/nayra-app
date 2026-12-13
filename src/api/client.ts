@@ -6,6 +6,7 @@ import {
   type StoredSession,
 } from "@/lib/session";
 import { nextCover, sameCover } from "@/lib/cover";
+import type { Section } from "@/lib/gallery-sections";
 import { getStudioAccessToken } from "@/lib/studio/supabase";
 import { withinTimeout } from "@/lib/with-timeout";
 
@@ -31,6 +32,10 @@ const STUDIO_TOKEN_TIMEOUT_MS = 1_000;
 /** Tope del reporte de descarga suelta: va en segundo plano, pero un fetch
  * colgado no debe dejar sockets abiertos compitiendo con los originales. */
 const PHOTO_DOWNLOAD_TIMEOUT_MS = 10_000;
+
+/** Tope de una búsqueda: con la red colgada el spinner no queda para siempre
+ * (el corte llega como `offline`, que se puede reintentar). */
+const SEARCH_TIMEOUT_MS = 15_000;
 
 /** Códigos estables del backend; la app pone los textos. */
 export type ApiErrorCode =
@@ -171,6 +176,8 @@ export type PhotoMeta = {
    * Ya viene formateado; opcional mientras haya backends que no lo envían.
    */
   code?: string;
+  /** Aditivo (nayra#216): id de `Manifest.sections`, o null sin sección. */
+  sectionId?: string | null;
 };
 
 export type SignedUrl = {
@@ -196,12 +203,16 @@ export type Manifest = {
     favoritesEnabled?: boolean;
     /** Aditivo: miniatura de portada (~640px, con las marcas del cliente). */
     coverThumb?: SignedUrl | null;
+    /** Aditivo (nayra#216): `true` = hay buscador (`GET /search`). */
+    searchEnabled?: boolean;
   };
   studio: { name: string; logoUrl: string | null; branded: boolean };
   photos: PhotoMeta[];
   selectedPhotoIds: string[];
   thumbs: SignedUrl[];
   session?: { token: string; expiresAt: string };
+  /** Aditivo (nayra#216): momentos publicados, en el orden del fotógrafo. */
+  sections?: Section[];
 };
 
 /**
@@ -335,6 +346,25 @@ export function fetchPreview(
 ): Promise<PreviewResponse> {
   const query = size ? `?size=${size}` : "";
   return request(`/photos/${photoId}/preview${query}`, { token });
+}
+
+export type SearchResponse = {
+  query: { matched: string[]; ignored: string[] };
+  /** Ids del manifiesto, sin orden garantizado. */
+  photoIds: string[];
+};
+
+/** Búsqueda por palabras (nayra#216). Solo con `gallery.searchEnabled`. */
+export function searchPhotos(
+  token: string,
+  q: string,
+  signal?: AbortSignal,
+): Promise<SearchResponse> {
+  return request(`/search?q=${encodeURIComponent(q)}`, {
+    token,
+    signal,
+    timeoutMs: SEARCH_TIMEOUT_MS,
+  });
 }
 
 export function fetchCover(
