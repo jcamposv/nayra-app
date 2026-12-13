@@ -19,7 +19,7 @@ import type { PhotoMeta } from "@/api/client";
 import { Button } from "@/components/button";
 import { GalleryMenu } from "@/components/gallery-menu";
 import { SectionBar } from "@/components/gallery/section-bar";
-import { SECTION_HEADER_HEIGHT, SectionHeader } from "@/components/gallery/section-header";
+import { SectionHeader } from "@/components/gallery/section-header";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
@@ -29,7 +29,7 @@ import {
   groupBySection,
   hasSections,
   hasTitledGroup,
-  headerOffsets,
+  jumpStep,
   type GalleryRow,
 } from "@/lib/gallery-sections";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
@@ -55,8 +55,8 @@ type Row = GalleryRow<PhotoMeta>;
 
 const NO_GROUPS: { sectionId: string; title: string | null; count: number; index: number }[] = [];
 
-/** Lo que dura como mucho la animación de un salto desde un chip. */
-const JUMP_LOCK_MS = 800;
+/** Cada cuánto se mira si el salto desde un chip ya paró y dónde quedó. */
+const JUMP_POLL_MS = 80;
 
 const getItemType = (row: Row) => row.type;
 
@@ -129,8 +129,14 @@ export default function GalleryGridScreen() {
    * suelta el bloqueo de uno nuevo.
    */
   const jump = useRef<{ id: number; timer?: ReturnType<typeof setTimeout> }>({ id: 0 });
-  useEffect(() => () => clearTimeout(jump.current.timer), []);
   const jumping = useRef(false);
+  useEffect(
+    () => () => {
+      clearTimeout(jump.current.timer);
+      jumping.current = false;
+    },
+    [],
+  );
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
@@ -151,21 +157,6 @@ export default function GalleryGridScreen() {
     [ensureUrls, rows, grouped],
   );
 
-  // Offset de cada cabecera calculado con las alturas que la app impone
-  // (ver `headerOffsets`): FlashList estimaría las filas no medidas con una
-  // media y, en galerías grandes, el salto aterrizaría desplazado.
-  const offsets = useMemo(
-    () =>
-      grouped
-        ? headerOffsets(rows, columns, (row) =>
-            row.type === "header"
-              ? SECTION_HEADER_HEIGHT
-              : Math.round(columnWidth / tileRatio(row.photo)) + GAP,
-          )
-        : null,
-    [grouped, rows, columns, columnWidth],
-  );
-
   const releaseJump = useCallback(() => {
     clearTimeout(jump.current.timer);
     jumping.current = false;
@@ -173,26 +164,49 @@ export default function GalleryGridScreen() {
 
   const onSelectSection = useCallback(
     (sectionId: string) => {
-      const offset = offsets?.get(sectionId);
-      if (offset === undefined) return;
+      const index = groups.find((group) => group.sectionId === sectionId)?.index;
+      const list = listRef.current;
+      if (index === undefined || !list) return;
       const id = jump.current.id + 1;
       clearTimeout(jump.current.timer);
-      jump.current = {
-        id,
-        timer: setTimeout(() => {
-          if (jump.current.id === id) jumping.current = false;
-        }, JUMP_LOCK_MS),
-      };
+      jump.current = { id };
       jumping.current = true;
       setActiveSection(sectionId);
-      listRef.current?.scrollToOffset({
-        offset,
-        animated: true,
-        // Suma el padding superior de la lista, que FlashList ya midió.
-        skipFirstItemOffset: false,
-      });
+
+      // Se salta al índice y, con la lista ya parada, se corrige con la
+      // posición medida de la cabecera (ver `jumpStep`).
+      const startedAt = Date.now();
+      let lastOffset = Number.NaN;
+      let fixes = 0;
+      const settle = () => {
+        // Otro salto más nuevo, o el cliente arrastró: este ya no manda.
+        if (jump.current.id !== id || !jumping.current) return;
+        const layout = list.getLayout(index);
+        const at = list.getAbsoluteLastScrollOffset();
+        const target = (layout?.y ?? at) + list.getFirstItemOffset();
+        const step = layout
+          ? jumpStep({
+              moved: at !== lastOffset,
+              at,
+              target,
+              fixes,
+              elapsedMs: Date.now() - startedAt,
+            })
+          : "done";
+        lastOffset = at;
+        if (step === "done") {
+          jumping.current = false;
+          return;
+        }
+        if (step === "fix") {
+          fixes += 1;
+          list.scrollToOffset({ offset: target, animated: true });
+        }
+        jump.current.timer = setTimeout(settle, JUMP_POLL_MS);
+      };
+      void list.scrollToIndex({ index, animated: true }).then(settle);
     },
-    [offsets],
+    [groups],
   );
 
   const onOpen = useCallback((id: string) => {
@@ -363,33 +377,39 @@ export default function GalleryGridScreen() {
         />
       ) : null}
 
-      <FlashList
-        ref={listRef}
-        data={rows}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        overrideItemLayout={overrideItemLayout}
-        // Si el cliente arrastra a mitad de un salto, manda lo visible.
-        onScrollBeginDrag={releaseJump}
-        numColumns={columns}
-        masonry
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={VIEWABILITY}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <Text style={styles.empty}>{t("gallery.empty")}</Text>
-        }
-        ListFooterComponent={
-          studio.branded ? null : (
-            <View style={styles.madeWith}>
-              <Text style={styles.madeWithText}>{t("gallery.madeWith")}</Text>
-              <Logo size={16} />
-            </View>
-          )
-        }
-      />
+      {/* Marco propio: FlashList 2.0.2 mide el offset de su primer ítem
+          contra su contenedor exterior y, colgada directamente de la
+          pantalla, le suma todo lo que hay encima (título, pestañas, chips).
+          Con ese offset de más, `scrollToIndex` aterrizaba desplazado. */}
+      <View style={styles.listFrame}>
+        <FlashList
+          ref={listRef}
+          data={rows}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          getItemType={getItemType}
+          overrideItemLayout={overrideItemLayout}
+          // Si el cliente arrastra a mitad de un salto, manda lo visible.
+          onScrollBeginDrag={releaseJump}
+          numColumns={columns}
+          masonry
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={VIEWABILITY}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <Text style={styles.empty}>{t("gallery.empty")}</Text>
+          }
+          ListFooterComponent={
+            studio.branded ? null : (
+              <View style={styles.madeWith}>
+                <Text style={styles.madeWithText}>{t("gallery.madeWith")}</Text>
+                <Logo size={16} />
+              </View>
+            )
+          }
+        />
+      </View>
 
       {notice ? (
         <View style={styles.notice} accessibilityRole="alert">
@@ -512,6 +532,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   tabTextActive: { color: colors.foreground },
+  listFrame: { flex: 1 },
   // Reserva para la barra fija de abajo: sin esto la última fila queda
   // debajo del contador y del botón.
   list: {

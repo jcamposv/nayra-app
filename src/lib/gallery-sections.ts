@@ -68,37 +68,31 @@ export function hasTitledGroup(groups: readonly { title: string | null }[]): boo
   return groups.some((group) => group.title !== null);
 }
 
+/** Tope de un salto desde un chip: pasado este tiempo manda lo visible. */
+export const JUMP_MAX_MS = 3000;
+/** Correcciones como mucho por salto. */
+export const JUMP_MAX_FIXES = 4;
+
 /**
- * Posición Y de cada cabecera dentro de la lista, calculada sin medir. Imita
- * el reparto del masonry de FlashList 2 con `optimizeItemArrangement` (su
- * valor por defecto): cada foto va a la columna más baja (la primera si hay
- * empate) y una cabecera, que ocupa todas las columnas, empieza debajo de la
- * más alta. Las alturas las fija la app (foto: `round(ancho / proporción) +
- * gap`; cabecera: alto fijo), así que el salto no depende de la estimación
- * de la librería para filas que aún no se han medido.
+ * Qué hacer con un salto a una cabecera en curso. FlashList estima el alto
+ * de las filas que aún no midió, así que la posición de una cabecera lejana
+ * solo se conoce al llegar: con la lista ya parada se compara el scroll
+ * (`at`) con la posición medida de la cabecera (`target`) y, si no coincide,
+ * se corrige. La última sección puede no llegar al tope (no hay más lista
+ * debajo): por eso las correcciones tienen tope.
  */
-export function headerOffsets<P>(
-  rows: readonly GalleryRow<P>[],
-  columns: number,
-  heightOf: (row: GalleryRow<P>) => number,
-): Map<string, number> {
-  const heights = Array<number>(Math.max(1, columns)).fill(0);
-  const offsets = new Map<string, number>();
-  for (const row of rows) {
-    const height = heightOf(row);
-    if (row.type === "header") {
-      const top = Math.max(...heights);
-      offsets.set(row.sectionId, top);
-      heights.fill(top + height);
-      continue;
-    }
-    let shortest = 0;
-    for (let col = 1; col < heights.length; col++) {
-      if (heights[col] < heights[shortest]) shortest = col;
-    }
-    heights[shortest] += height;
-  }
-  return offsets;
+export function jumpStep(state: {
+  /** ¿Cambió el scroll desde la última mirada? */
+  moved: boolean;
+  at: number;
+  target: number;
+  fixes: number;
+  elapsedMs: number;
+}): "wait" | "fix" | "done" {
+  if (state.elapsedMs > JUMP_MAX_MS) return "done";
+  if (state.moved) return "wait";
+  if (Math.abs(state.target - state.at) <= 1) return "done";
+  return state.fixes < JUMP_MAX_FIXES ? "fix" : "done";
 }
 
 /** Tope de `q` en `GET /search`. */

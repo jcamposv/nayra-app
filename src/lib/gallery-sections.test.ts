@@ -2,11 +2,12 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
 import {
-  type GalleryRow,
   groupBySection,
   hasSections,
   hasTitledGroup,
-  headerOffsets,
+  JUMP_MAX_FIXES,
+  JUMP_MAX_MS,
+  jumpStep,
   normalizeQuery,
   photosMatching,
   SEARCH_MAX_LENGTH,
@@ -68,50 +69,29 @@ describe("hasTitledGroup", () => {
   });
 });
 
-describe("headerOffsets", () => {
-  type P = { id: string; sectionId: string | null; h: number };
-  const HEADER = 64;
-  const heightOf = (row: GalleryRow<P>) => (row.type === "header" ? HEADER : row.photo.h);
-  const sections = [
-    { id: "s1", title: "Ceremonia", count: 3 },
-    { id: "s2", title: "Fiesta", count: 2 },
-  ];
+describe("jumpStep", () => {
+  const base = { moved: false, at: 1000, target: 1000, fixes: 0, elapsedMs: 400 };
 
-  it("reparte como el masonry: columna más baja y cabecera bajo la más alta", () => {
-    const photos: P[] = [
-      { id: "a", sectionId: "s1", h: 100 }, // col 0 → 100
-      { id: "b", sectionId: "s1", h: 300 }, // col 1 → 300
-      { id: "c", sectionId: "s1", h: 50 }, // col 0 → 150
-      { id: "d", sectionId: "s2", h: 10 },
-      { id: "e", sectionId: "s2", h: 10 },
-    ];
-    const { rows } = groupBySection(photos, sections);
-    const offsets = headerOffsets(rows, 2, heightOf);
-    assert.equal(offsets.get("s1"), 0);
-    // La columna 1 (64 + 300) es la más alta.
-    assert.equal(offsets.get("s2"), HEADER + 300);
+  it("espera mientras la lista se mueve", () => {
+    assert.equal(jumpStep({ ...base, moved: true, target: 1300 }), "wait");
   });
 
-  it("con una columna suma todo en orden", () => {
-    const photos: P[] = [
-      { id: "a", sectionId: "s1", h: 100 },
-      { id: "b", sectionId: "s2", h: 40 },
-      { id: "c", sectionId: null, h: 40 },
-    ];
-    const { rows } = groupBySection(photos, sections);
-    const offsets = headerOffsets(rows, 1, heightOf);
-    assert.deepEqual([...offsets.values()], [0, 164, 268]);
+  it("termina con la cabecera al tope (±1 pt)", () => {
+    assert.equal(jumpStep(base), "done");
+    assert.equal(jumpStep({ ...base, at: 1000.6 }), "done");
   });
 
-  it("en empate elige la primera columna, como FlashList", () => {
-    const photos: P[] = [
-      { id: "a", sectionId: "s1", h: 100 }, // col 0
-      { id: "b", sectionId: "s1", h: 100 }, // col 1
-      { id: "c", sectionId: "s1", h: 500 }, // empate 164/164 → col 0
-      { id: "d", sectionId: "s2", h: 10 },
-    ];
-    const { rows } = groupBySection(photos, sections);
-    assert.equal(headerOffsets(rows, 2, heightOf).get("s2"), HEADER + 600);
+  it("corrige si paró desplazada, por arriba o por abajo", () => {
+    assert.equal(jumpStep({ ...base, target: 1276 }), "fix");
+    assert.equal(jumpStep({ ...base, target: 800 }), "fix");
+  });
+
+  it("no corrige sin fin: la última sección puede no llegar al tope", () => {
+    assert.equal(jumpStep({ ...base, target: 1276, fixes: JUMP_MAX_FIXES }), "done");
+  });
+
+  it("suelta el salto al pasar el tope de tiempo, aunque se mueva", () => {
+    assert.equal(jumpStep({ ...base, moved: true, elapsedMs: JUMP_MAX_MS + 1 }), "done");
   });
 });
 
