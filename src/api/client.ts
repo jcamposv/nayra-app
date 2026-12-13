@@ -6,6 +6,7 @@ import {
   type StoredSession,
 } from "@/lib/session";
 import { nextCover, sameCover } from "@/lib/cover";
+import type { Section } from "@/lib/gallery-sections";
 import { getStudioAccessToken } from "@/lib/studio/supabase";
 import { withinTimeout } from "@/lib/with-timeout";
 
@@ -171,6 +172,8 @@ export type PhotoMeta = {
    * Ya viene formateado; opcional mientras haya backends que no lo envían.
    */
   code?: string;
+  /** Aditivo (nayra#216): id de `Manifest.sections`, o null sin sección. */
+  sectionId?: string | null;
 };
 
 export type SignedUrl = {
@@ -196,12 +199,16 @@ export type Manifest = {
     favoritesEnabled?: boolean;
     /** Aditivo: miniatura de portada (~640px, con las marcas del cliente). */
     coverThumb?: SignedUrl | null;
+    /** Aditivo (nayra#216): `true` = hay buscador (`GET /search`). */
+    searchEnabled?: boolean;
   };
   studio: { name: string; logoUrl: string | null; branded: boolean };
   photos: PhotoMeta[];
   selectedPhotoIds: string[];
   thumbs: SignedUrl[];
   session?: { token: string; expiresAt: string };
+  /** Aditivo (nayra#216): momentos publicados, en el orden del fotógrafo. */
+  sections?: Section[];
 };
 
 /**
@@ -335,6 +342,21 @@ export function fetchPreview(
 ): Promise<PreviewResponse> {
   const query = size ? `?size=${size}` : "";
   return request(`/photos/${photoId}/preview${query}`, { token });
+}
+
+export type SearchResponse = {
+  query: { matched: string[]; ignored: string[] };
+  /** Ids del manifiesto, sin orden garantizado. */
+  photoIds: string[];
+};
+
+/** Búsqueda por palabras (nayra#216). Solo con `gallery.searchEnabled`. */
+export function searchPhotos(
+  token: string,
+  q: string,
+  signal?: AbortSignal,
+): Promise<SearchResponse> {
+  return request(`/search?q=${encodeURIComponent(q)}`, { token, signal });
 }
 
 export function fetchCover(

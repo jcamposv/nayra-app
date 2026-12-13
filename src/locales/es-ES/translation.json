@@ -13,6 +13,12 @@
     "alreadySubmitted": "Ya has enviado tu selección.",
     "notFound": "El enlace no es válido o la galería ha caducado. Pídele a tu fotógrafo un enlace nuevo."
   },
+  "search": {
+    "empty": "No hemos encontrado fotos con «{{q}}».",
+    "errors": {
+      "tooMany": "Has hecho muchas búsquedas seguidas. Espera un momento e inténtalo de nuevo."
+    }
+  },
   "download": {
     "hint": "Cuando tu fotógrafo confirme el pago, te dará un código de descarga para descargar tus originales sin marca de agua.",
     "readyHint": "Toca una foto para guardarla. Si los enlaces caducan, se renuevan solos.",

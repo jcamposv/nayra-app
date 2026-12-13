@@ -7,6 +7,17 @@ import { Heart } from "lucide-react-native";
 import { colors, fonts, radius } from "@/lib/theme";
 import { PhotoCodeLabel } from "@/components/photo-code-label";
 
+/** Proporción de reserva cuando el servidor aún no sabe el tamaño real. */
+const FALLBACK_RATIO = 3 / 4;
+
+/**
+ * Cada tile respeta la proporción real de su foto: eso es lo que hace que la
+ * retícula sea masonry y no un mosaico de recortes cuadrados.
+ */
+export function tileRatio(photo: { w: number | null; h: number | null }): number {
+  return photo.w && photo.h ? photo.w / photo.h : FALLBACK_RATIO;
+}
+
 type Props = {
   id: string;
   url: string | null;

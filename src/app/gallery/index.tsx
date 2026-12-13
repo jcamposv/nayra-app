@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,22 +7,30 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { FlashList, type ViewToken } from "@shopify/flash-list";
+import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Trans, useTranslation } from "react-i18next";
-import { ImageOff, Menu } from "lucide-react-native";
+import { ImageOff, Menu, Search } from "lucide-react-native";
 
 import type { PhotoMeta } from "@/api/client";
 import { Button } from "@/components/button";
 import { GalleryMenu } from "@/components/gallery-menu";
-import { PhotoTile } from "@/components/photo-tile";
+import { SectionBar } from "@/components/gallery/section-bar";
+import { SectionHeader } from "@/components/gallery/section-header";
+import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
 import { favoritesOn } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
+import {
+  groupBySection,
+  hasSections,
+  type GalleryRow,
+} from "@/lib/gallery-sections";
+import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
 import { useLayout } from "@/lib/layout";
 import {
   colors,
@@ -38,12 +46,22 @@ const GAP = spacing.sm;
 /** Cuántas fotos más allá de lo visible se piden por adelantado. */
 const PREFETCH_MARGIN = 10;
 
-/** Proporción de reserva cuando el servidor aún no sabe el tamaño real. */
-const FALLBACK_RATIO = 3 / 4;
-
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 } as const;
 
 type Filter = "all" | "favorites";
+type Row = GalleryRow<PhotoMeta>;
+
+const getItemType = (row: Row) => row.type;
+
+/** Las cabeceras de momento ocupan todas las columnas. */
+const overrideItemLayout = (
+  layout: { span?: number },
+  row: Row,
+  _index: number,
+  maxColumns: number,
+) => {
+  if (row.type === "header") layout.span = maxColumns;
+};
 
 export default function GalleryGridScreen() {
   const { t } = useTranslation();
@@ -57,11 +75,10 @@ export default function GalleryGridScreen() {
     urls,
     ensureUrls,
     markStale,
-    toggle,
     leave,
     retry,
   } = useGallery();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { notice, onToggle } = useFavoriteToggle();
   const [chosenFilter, setFilter] = useState<Filter>("all");
   // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
   // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
@@ -75,23 +92,50 @@ export default function GalleryGridScreen() {
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
 
-  const all = manifest?.photos ?? [];
-  const photos = useMemo(
-    () => (filter === "favorites" ? all.filter((p) => selected.has(p.id)) : all),
-    [all, filter, selected],
-  );
+  const all = useMemo(() => manifest?.photos ?? [], [manifest?.photos]);
+  const sections = manifest?.sections;
+  // Por momentos solo en «Todas» y con secciones publicadas; «Favoritas» y
+  // las galerías sin secciones se ven como siempre.
+  const grouped = filter === "all" && hasSections(sections);
+  const { rows, groups } = useMemo(() => {
+    if (grouped) return groupBySection(all, sections);
+    const list = filter === "favorites" ? all.filter((p) => selected.has(p.id)) : all;
+    return {
+      rows: list.map((photo): Row => ({ type: "photo", key: photo.id, sectionId: "", photo })),
+      groups: [],
+    };
+  }, [grouped, all, sections, filter, selected]);
+
+  const listRef = useRef<FlashListRef<Row>>(null);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
 
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken<PhotoMeta>[] }) => {
+    ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
       if (viewableItems.length === 0) return;
       const indexes = viewableItems
         .map((item) => item.index)
         .filter((i): i is number => i !== null);
-      const from = Math.max(0, Math.min(...indexes) - PREFETCH_MARGIN);
-      const to = Math.min(photos.length, Math.max(...indexes) + PREFETCH_MARGIN);
-      ensureUrls(photos.slice(from, to).map((photo) => photo.id));
+      const first = Math.min(...indexes);
+      const from = Math.max(0, first - PREFETCH_MARGIN);
+      const to = Math.min(rows.length, Math.max(...indexes) + PREFETCH_MARGIN);
+      const ids: string[] = [];
+      for (const row of rows.slice(from, to)) {
+        if (row.type === "photo") ids.push(row.photo.id);
+      }
+      ensureUrls(ids);
+      if (grouped) setActiveSection(rows[first]?.sectionId ?? null);
     },
-    [ensureUrls, photos],
+    [ensureUrls, rows, grouped],
+  );
+
+  const onSelectSection = useCallback(
+    (sectionId: string) => {
+      const group = groups.find((g) => g.sectionId === sectionId);
+      if (!group) return;
+      setActiveSection(sectionId);
+      void listRef.current?.scrollToIndex({ index: group.index, animated: true });
+    },
+    [groups],
   );
 
   const onOpen = useCallback((id: string) => {
@@ -101,31 +145,12 @@ export default function GalleryGridScreen() {
   const submitted = manifest?.gallery.selectionSubmittedAt != null;
   const locked = submitted || !favorites;
 
-  const onToggle = useCallback(
-    async (id: string) => {
-      const result = await toggle(id);
-      const message =
-        result === "limit_reached"
-          ? t("gallery.limitReached", {
-              count: manifest?.gallery.selectionLimit ?? 0,
-              limit: manifest?.gallery.selectionLimit ?? 0,
-            })
-          : result === "already_submitted"
-            ? t("gallery.alreadySubmitted")
-            : null;
-      if (message) {
-        setNotice(message);
-        setTimeout(() => setNotice(null), 2600);
-      }
-    },
-    [toggle, t, manifest?.gallery.selectionLimit],
-  );
-
   const renderItem = useCallback(
-    ({ item }: { item: PhotoMeta }) => {
-      // Cada tile respeta la proporción real de su foto: eso es lo que hace
-      // que la retícula sea masonry y no un mosaico de recortes cuadrados.
-      const ratio = item.w && item.h ? item.w / item.h : FALLBACK_RATIO;
+    ({ item: row }: { item: Row }) => {
+      if (row.type === "header") {
+        return <SectionHeader title={row.title} count={row.count} />;
+      }
+      const item = row.photo;
       return (
         <PhotoTile
           id={item.id}
@@ -133,7 +158,7 @@ export default function GalleryGridScreen() {
           code={item.code}
           selected={selected.has(item.id)}
           columnWidth={columnWidth}
-          ratio={ratio}
+          ratio={tileRatio(item)}
           gap={GAP}
           locked={locked}
           onOpen={onOpen}
@@ -145,7 +170,7 @@ export default function GalleryGridScreen() {
     [urls, selected, columnWidth, locked, onOpen, onToggle, markStale],
   );
 
-  const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
+  const keyExtractor = useCallback((row: Row) => row.key, []);
 
   if (loading) {
     return (
@@ -215,7 +240,19 @@ export default function GalleryGridScreen() {
           )}
         </View>
 
-        <View style={styles.iconButton} />
+        {gallery.searchEnabled ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("search.open")}
+            onPress={() => router.push("/gallery/search")}
+            hitSlop={8}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <Search size={24} color={colors.foreground} strokeWidth={1.25} />
+          </Pressable>
+        ) : (
+          <View style={styles.iconButton} />
+        )}
       </View>
 
       <View style={[styles.titleBlock, isTablet && styles.titleBlockTablet]}>
@@ -261,10 +298,21 @@ export default function GalleryGridScreen() {
         <View style={styles.rule} />
       )}
 
+      {grouped ? (
+        <SectionBar
+          items={groups}
+          active={activeSection ?? groups[0]?.sectionId ?? null}
+          onSelect={onSelectSection}
+        />
+      ) : null}
+
       <FlashList
-        data={photos}
+        ref={listRef}
+        data={rows}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
+        getItemType={getItemType}
+        overrideItemLayout={overrideItemLayout}
         numColumns={columns}
         masonry
         onViewableItemsChanged={onViewableItemsChanged}
