@@ -30,6 +30,12 @@ export function routeForNotification(data: NotificationData | null | undefined):
       return gallery ? `/studio/gallery/${gallery}/selection` : "/studio";
     case "download_code_redeemed":
       return gallery ? `/studio/gallery/${gallery}/codes` : "/studio";
+    // «Abrieron tu galería» / «descargaron la galería completa»: el detalle de
+    // la galería es donde vive su actividad en la app, así que ahí aterriza.
+    // (El texto del aviso lo pone el servidor en el idioma del teléfono.)
+    case "gallery_opened":
+    case "gallery_downloaded":
+      return gallery ? `/studio/gallery/${gallery}` : "/studio";
     case "payment_recorded":
       if (gallery) return `/studio/gallery/${gallery}`;
       return isId(data.appointmentId) ? "/studio/agenda" : "/studio";

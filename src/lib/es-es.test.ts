@@ -53,6 +53,15 @@ describe("capa es-ES", () => {
     assert.equal(i18n.t("access.title"), "Introduce tu código");
     assert.equal(i18n.t("access.submit"), "Abrir mi galería");
     assert.equal(i18n.t("download.save.all", { count: 2 }), "Guardar en el móvil (2 fotos)");
+    // El interruptor de actividad: la etiqueta cae a es y la pista es-ES manda.
+    assert.equal(
+      i18n.t("studio.settings.kinds.galleryActivity"),
+      "Actividad de la galería",
+    );
+    assert.equal(
+      i18n.t("studio.settings.kindHints.galleryActivity"),
+      "Cuando un cliente abre la galería por primera vez o descarga todas las fotos.",
+    );
   });
 });
 

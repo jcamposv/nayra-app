@@ -455,6 +455,7 @@
         "selectionSubmitted": "Selection sent",
         "extraPhotosRequested": "Extra photos requested",
         "downloadActivity": "Downloads",
+        "galleryActivity": "Gallery activity",
         "paymentRecorded": "Payments recorded",
         "appointmentReminder": "Tomorrow's appointments"
       },
@@ -462,6 +463,7 @@
         "selectionSubmitted": "When a client sends their favorites.",
         "extraPhotosRequested": "When they choose more photos than included.",
         "downloadActivity": "When a client uses a download code.",
+        "galleryActivity": "When a client opens the gallery for the first time or downloads the full gallery.",
         "paymentRecorded": "When a payment is recorded in Finance.",
         "appointmentReminder": "One evening notification if you have appointments the next day."
       },

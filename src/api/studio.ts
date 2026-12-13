@@ -326,6 +326,8 @@ export type NotificationPreferences = {
   selectionSubmitted: boolean;
   extraPhotosRequested: boolean;
   downloadActivity: boolean;
+  /** Push de «abrieron tu galería» y «descargaron la galería completa». */
+  galleryActivity: boolean;
   paymentRecorded: boolean;
   appointmentReminder: boolean;
   quietHours: QuietHours;

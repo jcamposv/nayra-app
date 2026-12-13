@@ -63,6 +63,24 @@ export function getSupabase(): SupabaseClient {
   return client;
 }
 
+/**
+ * Access token de la sesión del fotógrafo, o `null` sin sesión o sin
+ * configurar. Nunca lanza: quien lo manda como cabecera opcional (el modo
+ * cliente, para que el dueño no cuente como cliente) funciona igual sin él.
+ * Ojo: `getSession()` puede refrescar el token (y esperar a un refresco en
+ * curso), así que ese llamante debe acotar la espera — el cliente usa un tope
+ * de 1 s y sigue sin la cabecera si no llega.
+ */
+export async function getStudioAccessToken(): Promise<string | null> {
+  if (!isStudioConfigured) return null;
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Hay sesión guardada (aunque el token pueda necesitar refresco). */
 export async function hasStudioSession(): Promise<boolean> {
   if (!isStudioConfigured) return false;

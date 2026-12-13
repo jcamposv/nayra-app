@@ -122,6 +122,16 @@ describe("routeForNotification", () => {
       routeForNotification({ kind: "appointment_reminder", appointmentId: "a", date: "2026-12-02" }),
       "/studio/agenda?date=2026-12-02&view=day",
     );
+    // Apertura y descarga completa: aterrizan en la galería, donde la app
+    // muestra su actividad.
+    assert.equal(
+      routeForNotification({ kind: "gallery_opened", galleryId: gallery }),
+      `/studio/gallery/${gallery}`,
+    );
+    assert.equal(
+      routeForNotification({ kind: "gallery_downloaded", galleryId: gallery }),
+      `/studio/gallery/${gallery}`,
+    );
   });
 
   it("no confía en ids raros ni en avisos desconocidos", () => {
@@ -134,6 +144,11 @@ describe("routeForNotification", () => {
     assert.equal(
       routeForNotification({ kind: "appointment_reminder", date: "mañana" }),
       "/studio/agenda",
+    );
+    assert.equal(routeForNotification({ kind: "gallery_opened" }), "/studio");
+    assert.equal(
+      routeForNotification({ kind: "gallery_downloaded", galleryId: "../../x" }),
+      "/studio",
     );
   });
 });
@@ -237,6 +252,18 @@ describe("plan", () => {
     });
     assert.equal(keys[0], "body,recheck,title,upgrade");
     assert.deepEqual(new Set(keys).size, 1);
+  });
+
+  it("el interruptor de actividad de la galería tiene textos en los tres idiomas", () => {
+    for (const locale of ["es", "en", "pt-BR"]) {
+      const url = new URL(`../../locales/${locale}/translation.json`, import.meta.url);
+      const settings = JSON.parse(readFileSync(url, "utf8")).studio.settings as {
+        kinds: Record<string, string>;
+        kindHints: Record<string, string>;
+      };
+      assert.ok(settings.kinds.galleryActivity?.trim().length > 0, locale);
+      assert.ok(settings.kindHints.galleryActivity?.trim().length > 0, locale);
+    }
   });
 });
 
