@@ -2,8 +2,11 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
 import {
+  type GalleryRow,
   groupBySection,
   hasSections,
+  hasTitledGroup,
+  headerOffsets,
   normalizeQuery,
   photosMatching,
   SEARCH_MAX_LENGTH,
@@ -57,11 +60,72 @@ describe("hasSections", () => {
   });
 });
 
+describe("hasTitledGroup", () => {
+  it("pide al menos un momento con título", () => {
+    assert.equal(hasTitledGroup([]), false);
+    assert.equal(hasTitledGroup([{ title: null }]), false);
+    assert.equal(hasTitledGroup([{ title: null }, { title: "Fiesta" }]), true);
+  });
+});
+
+describe("headerOffsets", () => {
+  type P = { id: string; sectionId: string | null; h: number };
+  const HEADER = 64;
+  const heightOf = (row: GalleryRow<P>) => (row.type === "header" ? HEADER : row.photo.h);
+  const sections = [
+    { id: "s1", title: "Ceremonia", count: 3 },
+    { id: "s2", title: "Fiesta", count: 2 },
+  ];
+
+  it("reparte como el masonry: columna más baja y cabecera bajo la más alta", () => {
+    const photos: P[] = [
+      { id: "a", sectionId: "s1", h: 100 }, // col 0 → 100
+      { id: "b", sectionId: "s1", h: 300 }, // col 1 → 300
+      { id: "c", sectionId: "s1", h: 50 }, // col 0 → 150
+      { id: "d", sectionId: "s2", h: 10 },
+      { id: "e", sectionId: "s2", h: 10 },
+    ];
+    const { rows } = groupBySection(photos, sections);
+    const offsets = headerOffsets(rows, 2, heightOf);
+    assert.equal(offsets.get("s1"), 0);
+    // La columna 1 (64 + 300) es la más alta.
+    assert.equal(offsets.get("s2"), HEADER + 300);
+  });
+
+  it("con una columna suma todo en orden", () => {
+    const photos: P[] = [
+      { id: "a", sectionId: "s1", h: 100 },
+      { id: "b", sectionId: "s2", h: 40 },
+      { id: "c", sectionId: null, h: 40 },
+    ];
+    const { rows } = groupBySection(photos, sections);
+    const offsets = headerOffsets(rows, 1, heightOf);
+    assert.deepEqual([...offsets.values()], [0, 164, 268]);
+  });
+
+  it("en empate elige la primera columna, como FlashList", () => {
+    const photos: P[] = [
+      { id: "a", sectionId: "s1", h: 100 }, // col 0
+      { id: "b", sectionId: "s1", h: 100 }, // col 1
+      { id: "c", sectionId: "s1", h: 500 }, // empate 164/164 → col 0
+      { id: "d", sectionId: "s2", h: 10 },
+    ];
+    const { rows } = groupBySection(photos, sections);
+    assert.equal(headerOffsets(rows, 2, heightOf).get("s2"), HEADER + 600);
+  });
+});
+
 describe("normalizeQuery", () => {
   it("recorta espacios y vacíos", () => {
     assert.equal(normalizeQuery("  pastel   playa "), "pastel playa");
     assert.equal(normalizeQuery("   "), null);
     assert.equal(normalizeQuery(""), null);
+  });
+
+  it("no parte un emoji al cortar", () => {
+    const q = normalizeQuery(`${"a".repeat(79)}😀`);
+    assert.equal(q, "a".repeat(79));
+    assert.doesNotThrow(() => encodeURIComponent(q ?? ""));
   });
 
   it("respeta el tope del endpoint", () => {

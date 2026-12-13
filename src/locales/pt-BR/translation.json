@@ -70,6 +70,7 @@
     "label": "Buscar na galeria",
     "placeholder": "Bolo, praia, alianças…",
     "hint": "Busque por momento, lugar ou detalhe: “cerimônia”, “praia”, “bolo”. Com várias palavras, você verá as fotos que têm todas.",
+    "blank": "Digite pelo menos uma palavra, como “praia” ou “bolo”.",
     "loading": "Buscando fotos",
     "empty": "Não encontramos fotos com “{{q}}”.",
     "emptyUnknown": "Não reconhecemos essas palavras. Tente um momento, um lugar ou um detalhe, como “festa”, “praia” ou “alianças”.",

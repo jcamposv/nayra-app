@@ -70,6 +70,7 @@
     "label": "Search the gallery",
     "placeholder": "Cake, beach, rings…",
     "hint": "Search by moment, place or detail: “ceremony”, “beach”, “cake”. With several words you’ll see the photos that have all of them.",
+    "blank": "Type at least one word, like “beach” or “cake”.",
     "loading": "Searching photos",
     "empty": "No photos found for “{{q}}”.",
     "emptyUnknown": "We don’t recognize those words. Try a moment, a place or a detail, like “party”, “beach” or “rings”.",

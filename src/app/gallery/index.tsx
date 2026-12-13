@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,7 +19,7 @@ import type { PhotoMeta } from "@/api/client";
 import { Button } from "@/components/button";
 import { GalleryMenu } from "@/components/gallery-menu";
 import { SectionBar } from "@/components/gallery/section-bar";
-import { SectionHeader } from "@/components/gallery/section-header";
+import { SECTION_HEADER_HEIGHT, SectionHeader } from "@/components/gallery/section-header";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
@@ -28,6 +28,8 @@ import { useGallery } from "@/lib/gallery-context";
 import {
   groupBySection,
   hasSections,
+  hasTitledGroup,
+  headerOffsets,
   type GalleryRow,
 } from "@/lib/gallery-sections";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
@@ -50,6 +52,11 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 1 } as const;
 
 type Filter = "all" | "favorites";
 type Row = GalleryRow<PhotoMeta>;
+
+const NO_GROUPS: { sectionId: string; title: string | null; count: number; index: number }[] = [];
+
+/** Lo que dura como mucho la animación de un salto desde un chip. */
+const JUMP_LOCK_MS = 800;
 
 const getItemType = (row: Row) => row.type;
 
@@ -94,27 +101,43 @@ export default function GalleryGridScreen() {
 
   const all = useMemo(() => manifest?.photos ?? [], [manifest?.photos]);
   const sections = manifest?.sections;
-  // Por momentos solo en «Todas» y con secciones publicadas; «Favoritas» y
-  // las galerías sin secciones se ven como siempre.
-  const grouped = filter === "all" && hasSections(sections);
-  const { rows, groups } = useMemo(() => {
-    if (grouped) return groupBySection(all, sections);
-    const list = filter === "favorites" ? all.filter((p) => selected.has(p.id)) : all;
-    return {
-      rows: list.map((photo): Row => ({ type: "photo", key: photo.id, sectionId: "", photo })),
-      groups: [],
-    };
-  }, [grouped, all, sections, filter, selected]);
+  // Memos separados: marcar una favorita no rehace las filas por momentos.
+  const sectioned = useMemo(
+    () => (hasSections(sections) ? groupBySection(all, sections) : null),
+    [all, sections],
+  );
+  const flatRows = useMemo(
+    () => all.map((photo): Row => ({ type: "photo", key: photo.id, sectionId: "", photo })),
+    [all],
+  );
+  const favoriteRows = useMemo(
+    () => (filter === "favorites" ? flatRows.filter((row) => selected.has(row.key)) : flatRows),
+    [flatRows, filter, selected],
+  );
+  // Por momentos solo en «Todas» y con algún momento con título; «Favoritas»
+  // y las galerías sin momentos se ven como siempre.
+  const grouped =
+    filter === "all" && sectioned !== null && hasTitledGroup(sectioned.groups);
+  const rows = grouped ? sectioned.rows : favoriteRows;
+  const groups = grouped ? sectioned.groups : NO_GROUPS;
 
   const listRef = useRef<FlashListRef<Row>>(null);
   const [activeSection, setActiveSection] = useState<string | null>(null);
+  /**
+   * Salto en curso desde un chip: mientras dura, lo visible no cambia el chip
+   * activo. Cada salto lleva su número; el temporizador de un salto viejo no
+   * suelta el bloqueo de uno nuevo.
+   */
+  const jump = useRef<{ id: number; timer?: ReturnType<typeof setTimeout> }>({ id: 0 });
+  useEffect(() => () => clearTimeout(jump.current.timer), []);
+  const jumping = useRef(false);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
-      if (viewableItems.length === 0) return;
       const indexes = viewableItems
         .map((item) => item.index)
         .filter((i): i is number => i !== null);
+      if (indexes.length === 0) return;
       const first = Math.min(...indexes);
       const from = Math.max(0, first - PREFETCH_MARGIN);
       const to = Math.min(rows.length, Math.max(...indexes) + PREFETCH_MARGIN);
@@ -123,19 +146,53 @@ export default function GalleryGridScreen() {
         if (row.type === "photo") ids.push(row.photo.id);
       }
       ensureUrls(ids);
-      if (grouped) setActiveSection(rows[first]?.sectionId ?? null);
+      if (grouped && !jumping.current) setActiveSection(rows[first]?.sectionId ?? null);
     },
     [ensureUrls, rows, grouped],
   );
 
+  // Offset de cada cabecera calculado con las alturas que la app impone
+  // (ver `headerOffsets`): FlashList estimaría las filas no medidas con una
+  // media y, en galerías grandes, el salto aterrizaría desplazado.
+  const offsets = useMemo(
+    () =>
+      grouped
+        ? headerOffsets(rows, columns, (row) =>
+            row.type === "header"
+              ? SECTION_HEADER_HEIGHT
+              : Math.round(columnWidth / tileRatio(row.photo)) + GAP,
+          )
+        : null,
+    [grouped, rows, columns, columnWidth],
+  );
+
+  const releaseJump = useCallback(() => {
+    clearTimeout(jump.current.timer);
+    jumping.current = false;
+  }, []);
+
   const onSelectSection = useCallback(
     (sectionId: string) => {
-      const group = groups.find((g) => g.sectionId === sectionId);
-      if (!group) return;
+      const offset = offsets?.get(sectionId);
+      if (offset === undefined) return;
+      const id = jump.current.id + 1;
+      clearTimeout(jump.current.timer);
+      jump.current = {
+        id,
+        timer: setTimeout(() => {
+          if (jump.current.id === id) jumping.current = false;
+        }, JUMP_LOCK_MS),
+      };
+      jumping.current = true;
       setActiveSection(sectionId);
-      void listRef.current?.scrollToIndex({ index: group.index, animated: true });
+      listRef.current?.scrollToOffset({
+        offset,
+        animated: true,
+        // Suma el padding superior de la lista, que FlashList ya midió.
+        skipFirstItemOffset: false,
+      });
     },
-    [groups],
+    [offsets],
   );
 
   const onOpen = useCallback((id: string) => {
@@ -313,6 +370,8 @@ export default function GalleryGridScreen() {
         keyExtractor={keyExtractor}
         getItemType={getItemType}
         overrideItemLayout={overrideItemLayout}
+        // Si el cliente arrastra a mitad de un salto, manda lo visible.
+        onScrollBeginDrag={releaseJump}
         numColumns={columns}
         masonry
         onViewableItemsChanged={onViewableItemsChanged}

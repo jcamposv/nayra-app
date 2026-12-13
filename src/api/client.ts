@@ -33,6 +33,10 @@ const STUDIO_TOKEN_TIMEOUT_MS = 1_000;
  * colgado no debe dejar sockets abiertos compitiendo con los originales. */
 const PHOTO_DOWNLOAD_TIMEOUT_MS = 10_000;
 
+/** Tope de una búsqueda: con la red colgada el spinner no queda para siempre
+ * (el corte llega como `offline`, que se puede reintentar). */
+const SEARCH_TIMEOUT_MS = 15_000;
+
 /** Códigos estables del backend; la app pone los textos. */
 export type ApiErrorCode =
   | "invalid_request"
@@ -356,7 +360,11 @@ export function searchPhotos(
   q: string,
   signal?: AbortSignal,
 ): Promise<SearchResponse> {
-  return request(`/search?q=${encodeURIComponent(q)}`, { token, signal });
+  return request(`/search?q=${encodeURIComponent(q)}`, {
+    token,
+    signal,
+    timeoutMs: SEARCH_TIMEOUT_MS,
+  });
 }
 
 export function fetchCover(

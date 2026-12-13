@@ -15,7 +15,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, SearchX } from "lucide-react-native";
 
-import { ApiError, searchPhotos, type PhotoMeta } from "@/api/client";
+import {
+  ApiError,
+  searchPhotos,
+  type ApiErrorCode,
+  type PhotoMeta,
+} from "@/api/client";
 import { Button } from "@/components/button";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { favoritesOn } from "@/lib/cover";
@@ -33,15 +38,18 @@ const GAP = spacing.sm;
 const PREFETCH_MARGIN = 10;
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 } as const;
 
+/** Tras un 429 no se vuelve a buscar hasta pasado este rato. */
+const TOO_MANY_COOLDOWN_MS = 10_000;
+
 type State =
-  | { status: "idle" }
+  /** `blank`: se envió solo espacios; se recuerda qué escribir. */
+  | { status: "idle"; blank?: boolean }
   | { status: "loading"; q: string }
   | { status: "error"; q: string; message: string; retryable: boolean }
   | { status: "done"; q: string; matched: string[]; ignored: string[]; photoIds: string[] };
 
 /** Código del backend → texto; `not_found` = la galería ya no tiene buscador. */
-function errorState(q: string, cause: unknown): State {
-  const code = cause instanceof ApiError ? cause.code : "server_error";
+function errorState(q: string, code: ApiErrorCode): State {
   if (code === "not_found") {
     return { status: "error", q, message: "search.errors.unavailable", retryable: false };
   }
@@ -64,19 +72,38 @@ export default function GallerySearchScreen() {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const { columns } = useLayout();
-  const { manifest, session, selected, urls, ensureUrls, markStale } = useGallery();
+  const { manifest, session, selected, urls, ensureUrls, markStale, expireSession } =
+    useGallery();
   const { notice, onToggle } = useFavoriteToggle();
   const [text, setText] = useState("");
   const [state, setState] = useState<State>({ status: "idle" });
   const inflight = useRef<AbortController | null>(null);
+  // Tras un 429: hasta cuándo no se busca y si el botón «Reintentar» espera.
+  const cooldownUntil = useRef(0);
+  const [coolingDown, setCoolingDown] = useState(false);
 
   useEffect(() => () => inflight.current?.abort(), []);
+
+  useEffect(() => {
+    if (!coolingDown) return;
+    const timer = setTimeout(
+      () => setCoolingDown(false),
+      Math.max(0, cooldownUntil.current - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [coolingDown]);
 
   const token = session?.token ?? null;
   const run = useCallback(
     async (raw: string) => {
       const q = normalizeQuery(raw);
-      if (!q || !token) return;
+      if (!q) {
+        inflight.current?.abort();
+        setState({ status: "idle", blank: true });
+        return;
+      }
+      // Durante la espera tras un 429 sigue a la vista su aviso.
+      if (!token || Date.now() < cooldownUntil.current) return;
       inflight.current?.abort();
       const controller = new AbortController();
       inflight.current = controller;
@@ -87,10 +114,21 @@ export default function GallerySearchScreen() {
         setState({ status: "done", q, ...result.query, photoIds: result.photoIds });
       } catch (cause) {
         if (controller.signal.aborted) return;
-        setState(errorState(q, cause));
+        const code = cause instanceof ApiError ? cause.code : "server_error";
+        // Igual que la galería: sesión muerta = fuera de esta galería, sin
+        // un «Reintentar» que repetiría el mismo 401.
+        if (code === "session_invalid") {
+          expireSession();
+          return;
+        }
+        if (code === "too_many_attempts") {
+          cooldownUntil.current = Date.now() + TOO_MANY_COOLDOWN_MS;
+          setCoolingDown(true);
+        }
+        setState(errorState(q, code));
       }
     },
-    [token],
+    [token, expireSession],
   );
 
   const all = manifest?.photos;
@@ -178,6 +216,7 @@ export default function GallerySearchScreen() {
       <SearchBody
         state={state}
         count={results.length}
+        retryDisabled={coolingDown}
         onRetry={() => state.status === "error" && void run(state.q)}
       />
 
@@ -210,16 +249,22 @@ export default function GallerySearchScreen() {
 function SearchBody({
   state,
   count,
+  retryDisabled,
   onRetry,
 }: {
   state: State;
   count: number;
+  retryDisabled: boolean;
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
 
   if (state.status === "idle") {
-    return <Text style={styles.hint}>{t("search.hint")}</Text>;
+    return (
+      <Text style={styles.hint} accessibilityLiveRegion="polite">
+        {t(state.blank ? "search.blank" : "search.hint")}
+      </Text>
+    );
   }
 
   if (state.status === "loading") {
@@ -239,6 +284,7 @@ function SearchBody({
             label={t("gallery.retry")}
             variant="ghost"
             onPress={onRetry}
+            disabled={retryDisabled}
             style={styles.retry}
           />
         ) : null}

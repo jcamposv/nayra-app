@@ -60,6 +60,47 @@ export function hasSections(sections: readonly Section[] | undefined): sections 
   return Array.isArray(sections) && sections.length > 0;
 }
 
+/**
+ * ¿Merece la vista por momentos? Hace falta al menos un momento con título
+ * que tenga fotos: si todo cae en «Más fotos», la galería se ve como antes.
+ */
+export function hasTitledGroup(groups: readonly { title: string | null }[]): boolean {
+  return groups.some((group) => group.title !== null);
+}
+
+/**
+ * Posición Y de cada cabecera dentro de la lista, calculada sin medir. Imita
+ * el reparto del masonry de FlashList 2 con `optimizeItemArrangement` (su
+ * valor por defecto): cada foto va a la columna más baja (la primera si hay
+ * empate) y una cabecera, que ocupa todas las columnas, empieza debajo de la
+ * más alta. Las alturas las fija la app (foto: `round(ancho / proporción) +
+ * gap`; cabecera: alto fijo), así que el salto no depende de la estimación
+ * de la librería para filas que aún no se han medido.
+ */
+export function headerOffsets<P>(
+  rows: readonly GalleryRow<P>[],
+  columns: number,
+  heightOf: (row: GalleryRow<P>) => number,
+): Map<string, number> {
+  const heights = Array<number>(Math.max(1, columns)).fill(0);
+  const offsets = new Map<string, number>();
+  for (const row of rows) {
+    const height = heightOf(row);
+    if (row.type === "header") {
+      const top = Math.max(...heights);
+      offsets.set(row.sectionId, top);
+      heights.fill(top + height);
+      continue;
+    }
+    let shortest = 0;
+    for (let col = 1; col < heights.length; col++) {
+      if (heights[col] < heights[shortest]) shortest = col;
+    }
+    heights[shortest] += height;
+  }
+  return offsets;
+}
+
 /** Tope de `q` en `GET /search`. */
 export const SEARCH_MAX_LENGTH = 80;
 
@@ -68,7 +109,11 @@ export const SEARCH_MAX_LENGTH = 80;
  * si no queda nada que buscar (el endpoint respondería 400).
  */
 export function normalizeQuery(text: string): string | null {
-  const q = text.trim().replace(/\s+/g, " ").slice(0, SEARCH_MAX_LENGTH).trim();
+  let q = text.trim().replace(/\s+/g, " ").slice(0, SEARCH_MAX_LENGTH);
+  // El corte cuenta unidades UTF-16: no se deja medio emoji (un surrogado
+  // alto suelto hace que `encodeURIComponent` lance).
+  if (/[\uD800-\uDBFF]$/.test(q)) q = q.slice(0, -1);
+  q = q.trim();
   return q.length > 0 ? q : null;
 }
 

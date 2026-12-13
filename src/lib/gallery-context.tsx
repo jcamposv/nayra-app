@@ -73,6 +73,8 @@ type GalleryState = {
   leave: () => Promise<void>;
   /** Vuelve a pedir la galería tras un error (botón «Reintentar»). */
   retry: () => void;
+  /** Otra pantalla recibió `session_invalid`: se quita la galería y se vuelve al inicio. */
+  expireSession: () => void;
 };
 
 const GalleryContext = createContext<GalleryState | null>(null);
@@ -205,6 +207,10 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   }, [error, load]);
 
   const retry = useCallback(() => void load(), [load]);
+  const expireSession = useCallback(
+    () => void expire(loadedId.current ?? undefined),
+    [expire],
+  );
 
 
   const flush = useCallback(async () => {
@@ -404,6 +410,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       submit,
       leave,
       retry,
+      expireSession,
     }),
     [
       session,
@@ -418,6 +425,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       submit,
       leave,
       retry,
+      expireSession,
     ],
   );
 
