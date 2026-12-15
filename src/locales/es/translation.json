@@ -218,11 +218,16 @@
       "recoveryLabel": "Código de recuperación",
       "recoverySubmit": "Entrar con este código",
       "useApp": "Usar mi app de autenticación",
+      "recoveredTitle": "Verificación en dos pasos desactivada",
+      "recoveredBody": "Usaste tu código de recuperación, así que desactivamos la verificación en dos pasos. Actívala de nuevo desde la web para proteger tu cuenta.",
       "errors": {
         "invalid": "Ese código no es correcto o ya venció. Prueba con el que muestra tu app ahora.",
+        "clock": "Comprueba que la hora de tu teléfono esté en automático.",
         "invalidRecovery": "Ese código de recuperación no es correcto.",
         "recoveryFormat": "Revisa el código: son 20 letras y números.",
         "tooMany": "Demasiados intentos. Espera unos minutos e intenta de nuevo.",
+        "recoveryLocked": "Demasiados intentos con el código de recuperación. Intenta de nuevo en hasta 15 minutos.",
+        "unsupported": "Tu cuenta usa un tipo de verificación que la app todavía no admite. Entra desde la web.",
         "recoveryUnavailable": "Todavía no se puede usar el código de recuperación en la app. Úsalo al iniciar sesión en la web y después entra aquí con tu contraseña."
       }
     },

@@ -77,10 +77,16 @@
       "forgot": "¿Has olvidado tu contraseña?"
     },
     "mfa": {
+      "title": "Introduce tu código",
+      "hint": "Abre tu app de autenticación e introduce el código de 6 dígitos de Nayra.",
+      "useRecovery": "No tengo el móvil",
       "recoveryHint": "Es el que guardaste al activar la verificación en dos pasos. Al usarlo la desactivamos; después puedes volver a activarla desde la web.",
+      "recoveredBody": "Has usado tu código de recuperación, así que hemos desactivado la verificación en dos pasos. Actívala de nuevo desde la web para proteger tu cuenta.",
       "errors": {
         "invalid": "Ese código no es correcto o ya ha caducado. Prueba con el que muestra tu app ahora.",
-        "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo."
+        "clock": "Comprueba que la hora de tu móvil esté en automático.",
+        "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
+        "recoveryLocked": "Demasiados intentos con el código de recuperación. Inténtalo de nuevo en hasta 15 minutos."
       }
     },
     "blocked": {

@@ -211,11 +211,16 @@
       "recoveryLabel": "Recovery code",
       "recoverySubmit": "Sign in with this code",
       "useApp": "Use my authenticator app",
+      "recoveredTitle": "Two-step verification turned off",
+      "recoveredBody": "You used your recovery code, so we turned two-step verification off. Turn it on again on the web to protect your account.",
       "errors": {
         "invalid": "That code is wrong or has expired. Try the one your app shows now.",
+        "clock": "Check that your phone's time is set automatically.",
         "invalidRecovery": "That recovery code is not correct.",
         "recoveryFormat": "Check the code: it has 20 letters and numbers.",
         "tooMany": "Too many attempts. Wait a few minutes and try again.",
+        "recoveryLocked": "Too many attempts with the recovery code. Try again in up to 15 minutes.",
+        "unsupported": "Your account uses a type of verification the app doesn't support yet. Sign in on the web.",
         "recoveryUnavailable": "The recovery code can't be used in the app yet. Use it when signing in on the web, then sign in here with your password."
       }
     },

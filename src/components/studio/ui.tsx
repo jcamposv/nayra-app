@@ -1,5 +1,6 @@
-import { memo, type ReactNode, type Ref } from "react";
+import { memo, useEffect, type ReactNode, type Ref } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Platform,
   Pressable,
@@ -228,6 +229,11 @@ export function Field({
   hint?: string | null;
   ref?: Ref<TextInput>;
 }) {
+  // `accessibilityRole="alert"` no anuncia nada por sí solo: en Android lo
+  // hace la región viva del texto y en iOS hay que decirlo.
+  useEffect(() => {
+    if (error && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -246,7 +252,7 @@ export function Field({
       />
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {error ? (
-        <Text style={styles.error} accessibilityRole="alert">
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : null}
