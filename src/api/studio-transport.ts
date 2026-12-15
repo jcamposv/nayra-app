@@ -90,6 +90,9 @@ async function errorFrom(response: Response): Promise<StudioApiError> {
   return new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
 }
 
+/** Errores que avisan a los handlers de la sesión. */
+const NOTIFIED = new Set(["mfa_required", "plan_required", "no_studio", "email_unverified"]);
+
 export function createStudioTransport(deps: TransportDeps) {
   const wait = deps.wait ?? defaultWait;
 
@@ -175,16 +178,27 @@ export function createStudioTransport(deps: TransportDeps) {
     }
     const isRead = (options.method ?? "GET") === "GET";
 
+    /**
+     * La petición salió con otra cuenta: su respuesta no habla de la sesión
+     * de ahora. No avisa a nadie, no fija bloqueos y no se repite con el
+     * token de la cuenta que entró después.
+     */
+    const otherAccount = async (): Promise<boolean> => {
+      const now = await deps.token(false);
+      return now.token != null && now.user !== first.user;
+    };
+
     let response = await send(path, options, token);
 
     if (response.status === 401) {
+      if (await otherAccount()) throw new StudioApiError("unauthorized", 401);
       const fresh = await accessToken(true);
       if (fresh) {
         token = fresh;
         response = await send(path, options, token);
       }
       if (!fresh || response.status === 401) {
-        handlers.onUnauthorized();
+        if (isCurrent()) handlers.onUnauthorized();
         throw new StudioApiError("unauthorized", 401);
       }
     }
@@ -202,6 +216,8 @@ export function createStudioTransport(deps: TransportDeps) {
     // así que no avisa a nadie. Una lectura de la misma cuenta se repite con
     // el token vigente; una escritura, o lo que pidió otra cuenta, no. Si la
     // sesión de ahora no se puede leer, el error es ese (sin red), no este.
+    if (error && NOTIFIED.has(error.code) && (await otherAccount())) throw error;
+
     if (error?.code === "mfa_required") {
       const current = await readToken(false);
       if (current.token !== token) {
@@ -212,14 +228,16 @@ export function createStudioTransport(deps: TransportDeps) {
     }
 
     if (error) {
+      // Un `/me` con otro más nuevo en curso tampoco decide ni avisa.
+      if (!isCurrent()) throw error;
       const { code } = error;
       if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
       if (code === "plan_required") {
-        if (isCurrent()) planLocked = true;
+        planLocked = true;
         handlers.onPlanRequired();
       }
       if (code === "mfa_required") {
-        if (isCurrent()) mfaLocked = true;
+        mfaLocked = true;
         handlers.onMfaRequired();
       }
       throw error;

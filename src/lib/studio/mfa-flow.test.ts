@@ -47,6 +47,8 @@ function makeWorld() {
     /** Auth rechaza el refresco: la sesión se pierde de verdad. */
     refreshRejected: false,
     recoverRoute: true,
+    /** El servidor responde `plan_required` también a `/me` de una cuenta Gratis. */
+    planGatesMe: false,
     /** Nivel con el que Auth deja la sesión tras un código correcto. */
     verifiedAal: 2 as 1 | 2,
     /** Un refresco que no responde (auth-js reintentando sin red). */
@@ -115,6 +117,9 @@ function makeWorld() {
         return json(200, { recovered: true });
       }
       if (pending) return json(403, { error: "mfa_required" });
+      if (session.account.free && (path !== "/me" || world.planGatesMe)) {
+        return json(403, { error: "plan_required" });
+      }
       return path === "/me"
         ? json(200, { modules: { app: !session.account.free } })
         : json(200, { ok: path });
@@ -127,7 +132,7 @@ type World = ReturnType<typeof makeWorld>;
 
 /** Un proceso de la app sobre ese mundo. */
 function openApp(world: World, options: { timeoutMs?: number; refreshTimeoutMs?: number } = {}) {
-  const state = { status: "loading", expired: false, recovered: 0, profiles: 0 };
+  const state = { status: "loading", expired: false, recovered: 0, profiles: 0, planRequired: 0, blocked: 0 };
   let verifyGate: Promise<void> | null = null;
 
   const transport = createStudioTransport({
@@ -203,8 +208,12 @@ function openApp(world: World, options: { timeoutMs?: number; refreshTimeoutMs?:
   };
   transport.setHandlers({
     onUnauthorized: expire,
-    onBlocked: () => {},
-    onPlanRequired: () => {},
+    onBlocked: () => {
+      state.blocked += 1;
+    },
+    onPlanRequired: () => {
+      state.planRequired += 1;
+    },
     onMfaRequired: flow.mfaRequired,
   });
   flow.setHandlers({
@@ -383,22 +392,111 @@ describe("entrar al estudio", () => {
     assert.equal(world.stored?.account, bea);
   });
 
-  it("el `/me` tardío de una cuenta Gratis no bloquea a la cuenta que entró después", async () => {
+  for (const planGatesMe of [false, true]) {
+    const how = planGatesMe ? "con `plan_required`" : "con `modules.app: false`";
+    it(`el \`/me\` tardío de una cuenta Gratis (${how}) no bloquea ni avisa a la que entró después`, async () => {
+      const world = makeWorld();
+      world.planGatesMe = planGatesMe;
+      const ana = account("ana");
+      ana.free = true;
+      const bea = account("bea");
+      const app = openApp(world);
+      const release = deferred();
+      world.hold = release.promise;
+      const enteringAna = app.signIn(ana);
+      await tick();
+      app.signedOut();
+      await app.signIn(bea);
+
+      release.resolve();
+      await enteringAna;
+      assert.equal(app.state.planRequired, 0, "el aviso de plan no es de esta cuenta");
+      assert.equal(app.state.status, "ready");
+      assert.equal(app.state.expired, false);
+      assert.equal(world.stored?.account, bea);
+      assert.deepEqual(await app.transport.request("/galleries"), { ok: "/galleries" });
+    });
+  }
+
+  it("de dos `/me` de la misma cuenta, el `plan_required` tardío del primero no avisa ni bloquea", async () => {
     const world = makeWorld();
+    world.planGatesMe = true;
     const ana = account("ana");
-    ana.free = true;
     const app = openApp(world);
+    await app.signIn(ana);
     const release = deferred();
     world.hold = release.promise;
-    const enteringAna = app.signIn(ana);
+    const older = app.transport.request("/me");
+    older.catch(() => {});
+    await tick();
+    await app.transport.request("/me");
+    // El primero llega tarde y con una respuesta que ya no vale.
+    ana.free = true;
+    release.resolve();
+    await assert.rejects(older, (cause) => code(cause) === "plan_required");
+    ana.free = false;
+
+    assert.equal(app.state.planRequired, 0);
+    assert.equal(app.state.status, "ready");
+    assert.deepEqual(await app.transport.request("/galleries"), { ok: "/galleries" });
+  });
+
+  it("una cuenta Gratis sí recibe su aviso de plan", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    const app = openApp(world);
+    await app.signIn(ana);
+    ana.free = true;
+    await assert.rejects(app.transport.request("/galleries"), (cause) => code(cause) === "plan_required");
+    assert.equal(app.state.planRequired, 1);
+  });
+
+  it("el `plan_required` tardío de otra petición de la cuenta anterior tampoco avisa ni bloquea", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    const bea = account("bea");
+    const app = openApp(world);
+    await app.signIn(ana);
+    ana.free = true;
+    const release = deferred();
+    world.hold = release.promise;
+    const late = app.transport.request("/galleries");
+    late.catch(() => {});
     await tick();
     app.signedOut();
-    await app.signIn(account("bea"));
-
+    await app.signIn(bea);
     release.resolve();
-    await enteringAna;
-    assert.deepEqual(await app.transport.request("/galleries"), { ok: "/galleries" });
+
+    await assert.rejects(late, (cause) => code(cause) === "plan_required");
+    assert.equal(app.state.planRequired, 0);
     assert.equal(app.state.status, "ready");
+    assert.deepEqual(await app.transport.request("/galleries"), { ok: "/galleries" });
+  });
+
+  it("el 401 tardío de la cuenta anterior no expulsa a la nueva ni se repite con su token", async () => {
+    const world = makeWorld();
+    const bea = account("bea");
+    const app = openApp(world);
+    await app.signIn(account("ana"));
+    // Su token deja de valer con una escritura en camino…
+    world.live.clear();
+    const release = deferred();
+    world.hold = release.promise;
+    const late = app.transport.request("/appointments", { method: "POST", body: {} });
+    late.catch(() => {});
+    await tick();
+    // …cierra sesión y entra otra cuenta antes de que llegue el 401.
+    app.signedOut();
+    await app.signIn(bea);
+    const refreshes = world.refreshes;
+    release.resolve();
+
+    await assert.rejects(late, (cause) => code(cause) === "unauthorized");
+    assert.equal(paths(world).filter((line) => line === "POST /appointments").length, 1);
+    assert.equal(world.refreshes, refreshes, "no fuerza el refresco de la sesión nueva");
+    assert.equal(app.state.expired, false);
+    assert.equal(app.state.status, "ready");
+    assert.equal(world.stored?.account, bea);
   });
 
   it("un 401 cuyo refresco se queda sin red tampoco cierra la sesión", async () => {
