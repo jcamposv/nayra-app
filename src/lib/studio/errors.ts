@@ -10,6 +10,7 @@ export type StudioErrorCode =
   | "forbidden"
   | "no_studio"
   | "email_unverified"
+  | "mfa_required"
   | "plan_required"
   | "module_disabled"
   | "not_found"

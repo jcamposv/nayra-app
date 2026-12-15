@@ -10,6 +10,9 @@ import { allowedWithoutApp } from "@/lib/studio/plan";
  *   401 → refresca la sesión y reintenta una vez; si vuelve a fallar, avisa
  *         para cerrar sesión.
  *   403 no_studio / email_unverified → avisa para bloquear el modo fotógrafo.
+ *   403 mfa_required → la cuenta tiene verificación en dos pasos y la sesión
+ *         no puso el código: avisa para pedirlo. Hasta que `/me` responda
+ *         bien, las demás rutas ni se mandan.
  *   403 plan_required → el plan (Gratis) no incluye la app: avisa para volver
  *         a pedir `/me` y mostrar la pantalla del plan. Sin cerrar sesión,
  *         sin refrescar el token y sin reintentar. Mientras `/me` diga
@@ -36,12 +39,14 @@ type Handlers = {
   onUnauthorized: () => void;
   onBlocked: (code: "no_studio" | "email_unverified") => void;
   onPlanRequired: () => void;
+  onMfaRequired: () => void;
 };
 
 let handlers: Handlers = {
   onUnauthorized: () => {},
   onBlocked: () => {},
   onPlanRequired: () => {},
+  onMfaRequired: () => {},
 };
 
 /** Lo registra el proveedor de la sesión del estudio. */
@@ -113,8 +118,41 @@ async function checkPlan(path: string, method: Method): Promise<void> {
   if (planLocked) throw new StudioApiError("plan_required", 403);
 }
 
+/**
+ * La sesión no pasó el segundo paso (un `mfa_required`). Igual que con el
+ * plan: las pantallas montadas bajo la del código no piden nada hasta que
+ * `/me` vuelva a responder.
+ */
+let mfaLocked = false;
+
+async function errorFrom(response: Response): Promise<StudioApiError> {
+  const payload = (await response.json().catch(() => null)) as {
+    error?: string;
+    reason?: string;
+    fields?: Record<string, string[]>;
+  } | null;
+  const code = (payload?.error ??
+    (response.status === 429 ? "too_many_requests" : "server_error")) as StudioErrorCode;
+  return new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
+}
+
+/**
+ * Canjea el código de recuperación de la verificación en dos pasos
+ * (`POST /mfa/recover`): quita el factor, y la sesión que ya pasó la
+ * contraseña vale sin código. Va con la sesión a medias, por eso no pasa por
+ * `studioRequest`.
+ */
+export async function recoverMfa(code: string): Promise<void> {
+  if (!isStudioConfigured || !API_BASE) throw new StudioApiError("not_configured", 0);
+  const token = await accessToken(false);
+  if (!token) throw new StudioApiError("unauthorized", 401);
+  const response = await send("/mfa/recover", { method: "POST", body: { code } }, token);
+  if (!response.ok) throw await errorFrom(response);
+}
+
 export async function studioRequest<T>(path: string, options: Options = {}): Promise<T> {
   if (!isStudioConfigured || !API_BASE) throw new StudioApiError("not_configured", 0);
+  if (mfaLocked && path !== "/me") throw new StudioApiError("mfa_required", 403);
   await checkPlan(path, options.method ?? "GET");
   if (path !== "/me") return request<T>(path, options);
   const current = request<T>(path, options);
@@ -122,6 +160,7 @@ export async function studioRequest<T>(path: string, options: Options = {}): Pro
   try {
     const me = (await current) as { modules?: { app?: boolean } };
     planLocked = me.modules?.app === false;
+    mfaLocked = false;
     return me as T;
   } finally {
     if (pendingMe === current) pendingMe = null;
@@ -154,18 +193,18 @@ async function request<T>(path: string, options: Options): Promise<T> {
   }
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: string;
-      reason?: string;
-      fields?: Record<string, string[]>;
-    } | null;
-    const code = (payload?.error ?? (response.status === 429 ? "too_many_requests" : "server_error")) as StudioErrorCode;
+    const error = await errorFrom(response);
+    const { code } = error;
     if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
     if (code === "plan_required") {
       planLocked = true;
       handlers.onPlanRequired();
     }
-    throw new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
+    if (code === "mfa_required") {
+      mfaLocked = true;
+      handlers.onMfaRequired();
+    }
+    throw error;
   }
 
   return (await response.json()) as T;

@@ -10,8 +10,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { getMe, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
+import { getMe, recoverMfa, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
 import { setMode } from "@/lib/mode";
+import {
+  isHalfSession,
+  recoveryFailure,
+  totpFailure,
+  verifiedTotpFactorId,
+} from "@/lib/studio/mfa";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
@@ -21,8 +27,19 @@ import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
  * avisos sepan si hay sesión; el modo cliente no la usa.
  */
 
-/** `plan`: hay sesión, pero el plan (Gratis) no incluye la app. */
-export type StudioStatus = "loading" | "signedOut" | "ready" | "blocked" | "plan" | "error";
+/**
+ * `plan`: hay sesión, pero el plan (Gratis) no incluye la app. `mfa`: la
+ * contraseña pasó y falta el código de la verificación en dos pasos; la
+ * sesión todavía no sirve para nada más.
+ */
+export type StudioStatus =
+  | "loading"
+  | "signedOut"
+  | "mfa"
+  | "ready"
+  | "blocked"
+  | "plan"
+  | "error";
 export type BlockReason = "no_studio" | "email_unverified";
 
 type StudioState = {
@@ -39,6 +56,12 @@ type StudioState = {
    */
   generation: number;
   signIn: (email: string, password: string) => Promise<void>;
+  /** Segundo paso: el código de 6 dígitos. Lanza el error de Supabase Auth. */
+  verifyMfa: (code: string) => Promise<void>;
+  /** Segundo paso sin el teléfono. Lanza el `StudioApiError` de la ruta. */
+  recoverWithCode: (code: string) => Promise<void>;
+  /** Vuelve al inicio de sesión desde el segundo paso. */
+  cancelMfa: () => Promise<void>;
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
 };
@@ -48,6 +71,12 @@ const RETRY_BASE_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
 const StudioContext = createContext<StudioState | null>(null);
+
+/** Fallo inesperado del segundo paso. Solo el motivo: nunca el código ni el token. */
+function warnMfa(cause: unknown): void {
+  const { code, status } = (cause ?? {}) as { code?: unknown; status?: unknown };
+  console.warn("Falló la verificación en dos pasos", code, status);
+}
 
 export function useStudio(): StudioState {
   const value = useContext(StudioContext);
@@ -63,6 +92,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [expired, setExpired] = useState(false);
   const [generation, setGeneration] = useState(0);
   const loading = useRef(false);
+  // El código solo se pide justo después de escribir la contraseña. Una
+  // sesión a medias que aparece de otro modo (la app se cerró en ese paso, o
+  // la verificación se activó en la web) vuelve al inicio de sesión.
+  const awaitingCode = useRef(false);
+  const factorId = useRef<string | null>(null);
 
   const loadMe = useCallback(async () => {
     if (loading.current) return;
@@ -98,8 +132,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           setStatus("plan");
           return;
         }
-        // El 401 ya lo resolvió `onUnauthorized`.
-        if (cause.code === "unauthorized") return;
+        // El 401 ya lo resolvió `onUnauthorized`, y el segundo paso,
+        // `onMfaRequired`.
+        if (cause.code === "unauthorized" || cause.code === "mfa_required") return;
         setLoadError(cause.code === "offline" ? "errors.offline" : "errors.generic");
       } else {
         console.error("No se pudo cargar el perfil del estudio", cause);
@@ -113,6 +148,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
+    awaitingCode.current = false;
     setExpired(true);
     setMe(null);
     setStatus("signedOut");
@@ -135,6 +171,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setStatus("plan");
         void loadMe();
       },
+      onMfaRequired: () => {
+        if (awaitingCode.current) setStatus("mfa");
+        else expire();
+      },
     });
   }, [expire, loadMe]);
 
@@ -144,10 +184,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     let active = true;
     auth
       .getSession()
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         if (!active) return;
-        if (data.session) void loadMe();
-        else setStatus("signedOut");
+        if (!data.session) {
+          setStatus("signedOut");
+          return;
+        }
+        // La app se cerró en el paso del código: esa sesión no se retoma.
+        // Se mira en el token guardado, sin red.
+        const level = await auth.mfa.getAuthenticatorAssuranceLevel();
+        if (!active) return;
+        if (level.data && isHalfSession(level.data)) expire();
+        else void loadMe();
       })
       .catch((cause) => {
         console.warn("No se pudo leer la sesión del fotógrafo", cause);
@@ -163,18 +211,82 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       active = false;
       data.subscription.unsubscribe();
     };
-  }, [loadMe]);
+  }, [loadMe, expire]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
-      const { error } = await getSupabase().auth.signInWithPassword({ email, password });
+      const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
+      awaitingCode.current = true;
+      factorId.current = verifiedTotpFactorId(data.user?.factors);
       setExpired(false);
       setStatus("loading");
       await loadMe();
     },
     [loadMe],
   );
+
+  // Con el segundo paso resuelto, otro `mfa_required` ya no vuelve a pedir el
+  // código: iría al inicio de sesión. Así no hay bucle.
+  const enter = useCallback(async () => {
+    awaitingCode.current = false;
+    setStatus("loading");
+    await loadMe();
+  }, [loadMe]);
+
+  const verifyMfa = useCallback(
+    async (code: string) => {
+      const auth = getSupabase().auth;
+      try {
+        if (!factorId.current) {
+          const { data, error } = await auth.mfa.listFactors();
+          if (error) throw error;
+          factorId.current = verifiedTotpFactorId(data.all);
+        }
+        // Sin factor, la cuenta ya no tiene la verificación: `/me` decide.
+        if (factorId.current) {
+          const { error } = await auth.mfa.challengeAndVerify({ factorId: factorId.current, code });
+          if (error) throw error;
+        }
+      } catch (cause) {
+        const failure = totpFailure(cause);
+        if (failure === "session") {
+          expire();
+          return;
+        }
+        if (failure === "generic") warnMfa(cause);
+        if (failure !== "noFactor") throw cause;
+        factorId.current = null;
+      }
+      await enter();
+    },
+    [enter, expire],
+  );
+
+  const recoverWithCode = useCallback(
+    async (code: string) => {
+      try {
+        await recoverMfa(code);
+      } catch (cause) {
+        const failure = recoveryFailure(cause);
+        if (failure === "generic") warnMfa(cause);
+        if (failure !== "session") throw cause;
+        expire();
+        return;
+      }
+      factorId.current = null;
+      await enter();
+    },
+    [enter, expire],
+  );
+
+  const cancelMfa = useCallback(async () => {
+    awaitingCode.current = false;
+    factorId.current = null;
+    setStatus("signedOut");
+    const { error } = await getSupabase().auth.signOut({ scope: "local" });
+    if (error) console.warn("No se pudo cerrar la sesión en el servidor", error.code);
+  }, []);
 
   const signOut = useCallback(async () => {
     // Primero el token de push: después ya no hay sesión para borrarlo.
@@ -235,8 +347,34 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [status, loadMe]);
 
   const value = useMemo<StudioState>(
-    () => ({ status, me, blocked, loadError, expired, generation, signIn, signOut, reload }),
-    [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
+    () => ({
+      status,
+      me,
+      blocked,
+      loadError,
+      expired,
+      generation,
+      signIn,
+      verifyMfa,
+      recoverWithCode,
+      cancelMfa,
+      signOut,
+      reload,
+    }),
+    [
+      status,
+      me,
+      blocked,
+      loadError,
+      expired,
+      generation,
+      signIn,
+      verifyMfa,
+      recoverWithCode,
+      cancelMfa,
+      signOut,
+      reload,
+    ],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
