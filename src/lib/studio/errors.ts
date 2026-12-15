@@ -56,11 +56,6 @@ export function retryDelayMs(retryAfter: string | null): number {
 }
 
 /**
- * Por qué Supabase Auth no pudo dar la sesión, cuando NO es que no exista:
- * sin red (`offline`) o Auth caído (`server`). En los dos casos la sesión
- * sigue guardada en el teléfono; cualquier otro error, `null`.
- */
-/**
  * Al abrir la app: ¿hay una sesión que cargar? También cuando no se pudo
  * leer por la red (token vencido y sin conexión): sigue guardada, y cargarla
  * muestra el error de conexión y reintenta en vez de mandar al inicio.
@@ -69,6 +64,11 @@ export function hasSessionToLoad(read: { session: unknown; error: unknown }): bo
   return read.session != null || authReadFailure(read.error) !== null;
 }
 
+/**
+ * Por qué Supabase Auth no pudo dar la sesión, cuando NO es que no exista:
+ * sin red (`offline`) o Auth caído (`server`). En los dos casos la sesión
+ * sigue guardada en el teléfono; cualquier otro error, `null`.
+ */
 export function authReadFailure(error: unknown): "offline" | "server" | null {
   const { name, status } = (error ?? {}) as { name?: unknown; status?: unknown };
   if (name !== "AuthRetryableFetchError") return null;

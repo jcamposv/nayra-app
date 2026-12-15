@@ -162,7 +162,11 @@ export function createStudioTransport(deps: TransportDeps) {
     if (planLocked) throw new StudioApiError("plan_required", 403);
   }
 
-  async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  async function request<T>(
+    path: string,
+    options: RequestOptions,
+    isCurrent: () => boolean = () => true,
+  ): Promise<T> {
     const first = await readToken(false);
     let token = first.token;
     if (!token) {
@@ -211,11 +215,11 @@ export function createStudioTransport(deps: TransportDeps) {
       const { code } = error;
       if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
       if (code === "plan_required") {
-        planLocked = true;
+        if (isCurrent()) planLocked = true;
         handlers.onPlanRequired();
       }
       if (code === "mfa_required") {
-        mfaLocked = true;
+        if (isCurrent()) mfaLocked = true;
         handlers.onMfaRequired();
       }
       throw error;
@@ -237,12 +241,16 @@ export function createStudioTransport(deps: TransportDeps) {
       // sale si ese `/me` pidió el segundo paso.
       if (mfaLocked && path !== "/me") throw new StudioApiError("mfa_required", 403);
       if (path !== "/me") return request<T>(path, options);
-      const current = request<T>(path, options);
+      // Si mientras tanto salió otro `/me`, este ya no decide los bloqueos:
+      // puede ser de la cuenta anterior.
+      const current: Promise<T> = request<T>(path, options, () => pendingMe === current);
       pendingMe = current;
       try {
         const me = (await current) as { modules?: { app?: boolean } };
-        planLocked = me.modules?.app === false;
-        mfaLocked = false;
+        if (pendingMe === current) {
+          planLocked = me.modules?.app === false;
+          mfaLocked = false;
+        }
         return me as T;
       } finally {
         if (pendingMe === current) pendingMe = null;

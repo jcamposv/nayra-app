@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { authReadFailure } from "./errors.ts";
+import { authReadFailure, hasSessionToLoad } from "./errors.ts";
 import {
   MfaError,
   mfaErrorKey,
@@ -107,6 +107,16 @@ describe("verificación en dos pasos", () => {
     assert.equal(authReadFailure({ name: "AuthApiError", status: 400 }), null);
     assert.equal(authReadFailure({ name: "AuthSessionMissingError" }), null);
     assert.equal(authReadFailure(null), null);
+  });
+
+  it("al abrir la app hay sesión que cargar si existe o si no se pudo leer por la red", () => {
+    const retryable = { name: "AuthRetryableFetchError", status: 0 };
+    assert.equal(hasSessionToLoad({ session: { access_token: "t" }, error: null }), true);
+    assert.equal(hasSessionToLoad({ session: null, error: retryable }), true);
+    assert.equal(hasSessionToLoad({ session: null, error: { name: "AuthRetryableFetchError", status: 503 } }), true);
+    assert.equal(hasSessionToLoad({ session: null, error: null }), false);
+    assert.equal(hasSessionToLoad({ session: null, error: { name: "AuthApiError", status: 400 } }), false);
+    assert.equal(hasSessionToLoad({ session: null, error: { name: "AuthSessionMissingError" } }), false);
   });
 
   it("cada error y cada texto del paso existe en los idiomas de la app", () => {

@@ -12,7 +12,7 @@ import { MfaError, type Factor } from "./mfa.ts";
  * un servidor de mentira.
  */
 
-type Account = { id: string; factors: Factor[] };
+type Account = { id: string; factors: Factor[]; free?: boolean };
 type Session = { token: string; account: Account; aal: 1 | 2; factors: Factor[] };
 
 const TOTP: Factor = { id: "f1", factor_type: "totp", status: "verified" };
@@ -115,7 +115,9 @@ function makeWorld() {
         return json(200, { recovered: true });
       }
       if (pending) return json(403, { error: "mfa_required" });
-      return path === "/me" ? json(200, { modules: { app: true } }) : json(200, { ok: path });
+      return path === "/me"
+        ? json(200, { modules: { app: !session.account.free } })
+        : json(200, { ok: path });
     },
   };
   return world;
@@ -379,6 +381,24 @@ describe("entrar al estudio", () => {
     assert.equal(app.state.status, "ready");
     assert.equal(app.state.profiles, 1);
     assert.equal(world.stored?.account, bea);
+  });
+
+  it("el `/me` tardío de una cuenta Gratis no bloquea a la cuenta que entró después", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    ana.free = true;
+    const app = openApp(world);
+    const release = deferred();
+    world.hold = release.promise;
+    const enteringAna = app.signIn(ana);
+    await tick();
+    app.signedOut();
+    await app.signIn(account("bea"));
+
+    release.resolve();
+    await enteringAna;
+    assert.deepEqual(await app.transport.request("/galleries"), { ok: "/galleries" });
+    assert.equal(app.state.status, "ready");
   });
 
   it("un 401 cuyo refresco se queda sin red tampoco cierra la sesión", async () => {
