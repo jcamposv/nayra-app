@@ -207,6 +207,25 @@
       "forgot": "¿Olvidaste tu contraseña?",
       "noAccount": "¿Aún no tienes cuenta? Créala en la web."
     },
+    "mfa": {
+      "title": "Escribe tu código",
+      "hint": "Abre tu app de autenticación y escribe el código de 6 dígitos de Nayra.",
+      "codeLabel": "Código de 6 dígitos",
+      "submit": "Verificar",
+      "useRecovery": "No tengo mi teléfono",
+      "recoveryTitle": "Usa tu código de recuperación",
+      "recoveryHint": "Es el que guardaste al activar la verificación en dos pasos. Al usarlo la desactivamos; después puedes activarla de nuevo desde la web.",
+      "recoveryLabel": "Código de recuperación",
+      "recoverySubmit": "Entrar con este código",
+      "useApp": "Usar mi app de autenticación",
+      "errors": {
+        "invalid": "Ese código no es correcto o ya venció. Prueba con el que muestra tu app ahora.",
+        "invalidRecovery": "Ese código de recuperación no es correcto.",
+        "recoveryFormat": "Revisa el código: son 20 letras y números.",
+        "tooMany": "Demasiados intentos. Espera unos minutos e intenta de nuevo.",
+        "recoveryUnavailable": "Todavía no se puede usar el código de recuperación en la app. Úsalo al iniciar sesión en la web y después entra aquí con tu contraseña."
+      }
+    },
     "blocked": {
       "noStudioTitle": "Termina de crear tu estudio",
       "noStudioBody": "Tu cuenta todavía no tiene un estudio. Completa la configuración en la web y vuelve aquí.",

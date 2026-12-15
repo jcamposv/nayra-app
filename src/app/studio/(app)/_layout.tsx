@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
+import { MfaChallenge } from "@/components/studio/mfa/challenge";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
 import { canLinkToBilling } from "@/lib/studio/plan";
@@ -126,7 +127,8 @@ function PlanRequired() {
 
 /**
  * Todo lo que necesita sesión de fotógrafo pasa por aquí: sin sesión, al
- * login; sin estudio o sin correo confirmado, la explicación; sin la app en
+ * login; con la contraseña puesta y sin el código de la verificación en dos
+ * pasos, la pantalla del código; sin estudio o sin correo confirmado, la explicación; sin la app en
  * el plan, la pantalla del plan; y el bloqueo
  * biométrico opcional. La protección de capturas NO aplica: es del modo
  * cliente.
@@ -148,6 +150,8 @@ export default function StudioAppLayout() {
   let overlay: React.ReactNode = null;
   if (status === "loading" || locked === null) {
     overlay = <LoadingState />;
+  } else if (status === "mfa") {
+    overlay = <MfaChallenge />;
   } else if (status === "blocked" && blocked) {
     overlay = <Blocked reason={blocked} />;
   } else if (status === "plan") {

@@ -76,6 +76,13 @@
       "expired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
       "forgot": "¿Has olvidado tu contraseña?"
     },
+    "mfa": {
+      "recoveryHint": "Es el que guardaste al activar la verificación en dos pasos. Al usarlo la desactivamos; después puedes volver a activarla desde la web.",
+      "errors": {
+        "invalid": "Ese código no es correcto o ya ha caducado. Prueba con el que muestra tu app ahora.",
+        "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo."
+      }
+    },
     "blocked": {
       "emailUnverifiedBody": "Para seguir usando Nayra, confirma tu correo desde el enlace que te hemos enviado. Puedes reenviarlo desde la web.",
       "retry": "Ya lo he hecho, reintentar"

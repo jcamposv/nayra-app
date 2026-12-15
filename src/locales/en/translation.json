@@ -200,6 +200,25 @@
       "forgot": "Forgot your password?",
       "noAccount": "No account yet? Create one on the web."
     },
+    "mfa": {
+      "title": "Enter your code",
+      "hint": "Open your authenticator app and enter the 6-digit code for Nayra.",
+      "codeLabel": "6-digit code",
+      "submit": "Verify",
+      "useRecovery": "I don't have my phone",
+      "recoveryTitle": "Use your recovery code",
+      "recoveryHint": "It's the one you saved when you turned on two-step verification. Using it turns verification off; you can turn it on again on the web.",
+      "recoveryLabel": "Recovery code",
+      "recoverySubmit": "Sign in with this code",
+      "useApp": "Use my authenticator app",
+      "errors": {
+        "invalid": "That code is wrong or has expired. Try the one your app shows now.",
+        "invalidRecovery": "That recovery code is not correct.",
+        "recoveryFormat": "Check the code: it has 20 letters and numbers.",
+        "tooMany": "Too many attempts. Wait a few minutes and try again.",
+        "recoveryUnavailable": "The recovery code can't be used in the app yet. Use it when signing in on the web, then sign in here with your password."
+      }
+    },
     "blocked": {
       "noStudioTitle": "Finish setting up your studio",
       "noStudioBody": "Your account doesn't have a studio yet. Finish the setup on the web and come back.",

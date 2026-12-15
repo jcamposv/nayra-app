@@ -237,7 +237,12 @@ export function Field({
         accessibilityLabel={label}
         accessibilityHint={hint ?? undefined}
         {...input}
-        style={[styles.input, input.multiline && styles.inputMultiline, error ? styles.inputError : null]}
+        style={[
+          styles.input,
+          input.multiline && styles.inputMultiline,
+          error ? styles.inputError : null,
+          input.style,
+        ]}
       />
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {error ? (
