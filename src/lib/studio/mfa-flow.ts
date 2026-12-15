@@ -6,6 +6,7 @@ import {
   type Factor,
   type MfaFailure,
 } from "./mfa.ts";
+import { withinTimeout } from "../with-timeout.ts";
 
 /**
  * El segundo paso del inicio de sesión, sin React ni Supabase: quién espera
@@ -29,6 +30,8 @@ export type MfaFlowDeps = {
   recover: (code: string) => Promise<void>;
   /** Tope de espera de una verificación antes de devolver el control. */
   timeoutMs?: number;
+  /** Tope del refresco de sesión tras quitar el factor: después se entra igual. */
+  refreshTimeoutMs?: number;
 };
 
 export type MfaFlowHandlers = {
@@ -44,9 +47,11 @@ export type MfaFlowHandlers = {
 };
 
 const VERIFY_TIMEOUT_MS = 15_000;
+const REFRESH_TIMEOUT_MS = 5_000;
 
 export function createMfaFlow(deps: MfaFlowDeps) {
   const timeoutMs = deps.timeoutMs ?? VERIFY_TIMEOUT_MS;
+  const refreshTimeoutMs = deps.refreshTimeoutMs ?? REFRESH_TIMEOUT_MS;
 
   let handlers: MfaFlowHandlers = {
     loadProfile: async () => {},
@@ -75,6 +80,14 @@ export function createMfaFlow(deps: MfaFlowDeps) {
     active = false;
     awaiting = false;
     factors = null;
+  }
+
+  /**
+   * Ese intento ya no tiene a quién responder: cambió la época, o el paso se
+   * resolvió con otro intento mientras este seguía en el aire.
+   */
+  function settled(mine: number): boolean {
+    return mine !== epoch || !awaiting;
   }
 
   function warn(cause: unknown): void {
@@ -113,16 +126,18 @@ export function createMfaFlow(deps: MfaFlowDeps) {
 
   /**
    * La copia de la cuenta guardada en el teléfono todavía trae el factor que
-   * ya no existe. Si el refresco falla se entra igual: el token sirve y, al
-   * abrir la app, decide `/me` y no esa copia.
+   * ya no existe. Si el refresco falla o tarda (sin red, auth-js reintenta
+   * medio minuto) se entra igual: el token sirve y, al abrir la app, decide
+   * `/me` y no esa copia.
    */
   async function refresh(): Promise<void> {
-    try {
-      const { error } = await deps.auth.refreshSession();
-      if (error) warn(error);
-    } catch (cause) {
-      warn(cause);
-    }
+    const work = deps.auth
+      .refreshSession()
+      .then(({ error }) => {
+        if (error) warn(error);
+      })
+      .catch(warn);
+    await withinTimeout(work, refreshTimeoutMs, undefined);
   }
 
   async function enter(): Promise<void> {
@@ -147,7 +162,7 @@ export function createMfaFlow(deps: MfaFlowDeps) {
     try {
       verified = await checkTotp(code);
     } catch (cause) {
-      if (mine !== epoch) return;
+      if (settled(mine)) return;
       const failure = totpFailure(cause);
       if (failure !== "noFactor") return fail(failure, cause);
       factors = null;
@@ -161,9 +176,11 @@ export function createMfaFlow(deps: MfaFlowDeps) {
       }
       return;
     }
+    // Otro intento (tras vencer el tope de este) ya resolvió el paso.
+    if (!awaiting) return;
     if (!verified) {
       await refresh();
-      if (mine !== epoch) return;
+      if (settled(mine)) return;
     }
     await enter();
   }
@@ -173,15 +190,17 @@ export function createMfaFlow(deps: MfaFlowDeps) {
     try {
       await deps.recover(code);
     } catch (cause) {
-      if (mine !== epoch) return;
+      if (settled(mine)) return;
       return fail(recoveryFailure(cause), cause);
     }
-    // También si ya nadie espera: la cuenta quedó sin verificación.
+    // Ya dentro por otro intento: este 200 es el de «nada pendiente».
+    if (mine === epoch && !awaiting) return;
+    // También si se tocó volver: la cuenta quedó sin verificación.
     handlers.onRecovered();
     if (mine !== epoch) return;
     factors = null;
     await refresh();
-    if (mine !== epoch) return;
+    if (settled(mine)) return;
     await enter();
   }
 
@@ -210,6 +229,14 @@ export function createMfaFlow(deps: MfaFlowDeps) {
 
     /** La sesión terminó por otro camino (expulsión o cierre de sesión). */
     reset,
+
+    /**
+     * Época de la sesión: quien espera una respuesta la compara al recibirla
+     * y, si cambió, la descarta (era de una sesión que ya no está).
+     */
+    epoch(): number {
+      return epoch;
+    },
 
     /** Lo que quede de una salida anterior, para no pisar un inicio nuevo. */
     idle(): Promise<unknown> {

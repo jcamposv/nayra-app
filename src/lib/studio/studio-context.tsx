@@ -17,6 +17,7 @@ import { inform } from "@/lib/studio/confirm";
 import { createMfaFlow } from "@/lib/studio/mfa-flow";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
+import { hasSessionToLoad } from "@/lib/studio/errors";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
 import { withinTimeout } from "@/lib/with-timeout";
 
@@ -100,13 +101,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const [generation, setGeneration] = useState(0);
-  const loading = useRef(false);
+  // Época de la sesión cuyo perfil se está pidiendo, o `null`.
+  const loading = useRef<number | null>(null);
 
   const loadMe = useCallback(async () => {
-    if (loading.current) return;
-    loading.current = true;
+    const epoch = mfaFlow.epoch();
+    if (loading.current === epoch) return;
+    loading.current = epoch;
     try {
       const profile = await getMe();
+      // La sesión se cerró (o entró otra) con `/me` en el aire: ese perfil
+      // ya no es de nadie.
+      if (epoch !== mfaFlow.epoch()) return;
       mfaFlow.profileLoaded();
       setMe(profile);
       setBlocked(null);
@@ -127,6 +133,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         console.warn("No se pudo registrar el teléfono para avisos", cause);
       });
     } catch (cause) {
+      if (epoch !== mfaFlow.epoch()) return;
       if (cause instanceof StudioApiError) {
         if (cause.code === "no_studio" || cause.code === "email_unverified") {
           setBlocked(cause.code);
@@ -147,7 +154,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       setStatus("error");
     } finally {
-      loading.current = false;
+      if (loading.current === epoch) loading.current = null;
     }
   }, []);
 
@@ -194,9 +201,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     let active = true;
     auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!active) return;
-        if (data.session) void loadMe();
+        if (hasSessionToLoad({ session: data.session, error })) void loadMe();
         else setStatus("signedOut");
       })
       .catch((cause) => {

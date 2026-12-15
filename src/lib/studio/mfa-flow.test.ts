@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
 import { createStudioTransport, StudioApiError } from "../../api/studio-transport.ts";
+import { hasSessionToLoad } from "./errors.ts";
 import { createMfaFlow } from "./mfa-flow.ts";
 import { MfaError, type Factor } from "./mfa.ts";
 
@@ -48,6 +49,10 @@ function makeWorld() {
     recoverRoute: true,
     /** Nivel con el que Auth deja la sesión tras un código correcto. */
     verifiedAal: 2 as 1 | 2,
+    /** Un refresco que no responde (auth-js reintentando sin red). */
+    refreshHangs: false,
+    /** Con qué error responde Auth a la próxima verificación, si falla. */
+    verifyError: null as object | null,
     sent: [] as string[],
     refreshes: 0,
     /** Deja en el aire la respuesta de la próxima petición a la API. */
@@ -68,6 +73,7 @@ function makeWorld() {
     /** `auth.refreshSession()`, y lo que hace `getSession()` con el token vencido. */
     async refresh(): Promise<{ error: unknown }> {
       world.refreshes += 1;
+      if (world.refreshHangs) await new Promise(() => {});
       if (!world.authOnline) return { error: NETWORK_ERROR };
       if (world.refreshRejected || !world.stored) {
         world.stored = null;
@@ -76,6 +82,18 @@ function makeWorld() {
       world.stored = world.issue(world.stored.account, world.stored.aal);
       world.tokenExpired = false;
       return { error: null };
+    },
+
+    /**
+     * `auth.getSession()`: con el token vencido lo refresca; sin red devuelve
+     * `session: null` más el error de red, y la sesión sigue guardada.
+     */
+    async readSession(): Promise<{ session: Session | null; error: unknown }> {
+      if (world.tokenExpired && world.stored) {
+        const { error } = await world.refresh();
+        if (error) return { session: null, error };
+      }
+      return { session: world.stored, error: null };
     },
 
     /** `/api/studio/v1`. */
@@ -106,8 +124,8 @@ function makeWorld() {
 type World = ReturnType<typeof makeWorld>;
 
 /** Un proceso de la app sobre ese mundo. */
-function openApp(world: World, options: { timeoutMs?: number } = {}) {
-  const state = { status: "loading", expired: false, recovered: 0 };
+function openApp(world: World, options: { timeoutMs?: number; refreshTimeoutMs?: number } = {}) {
+  const state = { status: "loading", expired: false, recovered: 0, profiles: 0 };
   let verifyGate: Promise<void> | null = null;
 
   const transport = createStudioTransport({
@@ -117,7 +135,7 @@ function openApp(world: World, options: { timeoutMs?: number } = {}) {
         const { error } = await world.refresh();
         if (error === NETWORK_ERROR) return { token: null, failure: "offline" };
       }
-      return { token: world.stored?.token ?? null };
+      return { token: world.stored?.token ?? null, user: world.stored?.account.id ?? null };
     },
     fetch: (url, init) => world.serve(url, init),
     wait: async () => {},
@@ -125,6 +143,7 @@ function openApp(world: World, options: { timeoutMs?: number } = {}) {
 
   const flow = createMfaFlow({
     timeoutMs: options.timeoutMs ?? 1_000,
+    refreshTimeoutMs: options.refreshTimeoutMs,
     auth: {
       listFactors: async () => ({ data: { all: world.stored?.account.factors ?? [] }, error: null }),
       // Auth comprueba el código al llegar la petición. Cuando llega la
@@ -137,6 +156,9 @@ function openApp(world: World, options: { timeoutMs?: number } = {}) {
         const gate = verifyGate;
         verifyGate = null;
         if (gate) await gate;
+        const rejected = world.verifyError;
+        world.verifyError = null;
+        if (rejected) return { error: rejected };
         if (!known) return { error: { code: "mfa_factor_not_found", status: 404 } };
         if (code !== "123456") return { error: { code: "mfa_verification_failed", status: 422 } };
         world.stored = world.issue(owner, world.verifiedAal);
@@ -151,15 +173,24 @@ function openApp(world: World, options: { timeoutMs?: number } = {}) {
     recover: transport.recoverMfa,
   });
 
+  let loading: number | null = null;
   const loadMe = async () => {
+    const epoch = flow.epoch();
+    if (loading === epoch) return;
+    loading = epoch;
     try {
       await transport.request("/me");
+      if (epoch !== flow.epoch()) return;
+      state.profiles += 1;
       flow.profileLoaded();
       state.status = "ready";
     } catch (cause) {
+      if (epoch !== flow.epoch()) return;
       const code = cause instanceof StudioApiError ? cause.code : "";
       if (code === "unauthorized" || code === "mfa_required") return;
       state.status = "error";
+    } finally {
+      if (loading === epoch) loading = null;
     }
   };
   const expire = () => {
@@ -190,10 +221,17 @@ function openApp(world: World, options: { timeoutMs?: number } = {}) {
     state,
     flow,
     transport,
+    loadMe,
     /** Arranque: con sesión guardada decide `/me`, no la copia del teléfono. */
     async boot() {
-      if (world.stored) await loadMe();
+      if (hasSessionToLoad(await world.readSession())) await loadMe();
       else state.status = "signedOut";
+    },
+    /** Auth avisa de que la sesión se cerró (`SIGNED_OUT`). */
+    signedOut() {
+      world.stored = null;
+      flow.reset();
+      state.status = "signedOut";
     },
     async signIn(owner: Account) {
       await flow.idle();
@@ -278,6 +316,69 @@ describe("entrar al estudio", () => {
     assert.equal(app.state.status, "ready");
     assert.equal(app.state.expired, false);
     assert.notEqual(world.stored, null);
+  });
+
+  it("abrir la app sin red y con el token vencido no manda al inicio: reintenta", async () => {
+    const world = makeWorld();
+    await openApp(world).signIn(account("ana"));
+    world.tokenExpired = true;
+    world.authOnline = false;
+    world.apiOnline = false;
+
+    const reopened = openApp(world);
+    await reopened.boot();
+    assert.equal(reopened.state.status, "error", "error de conexión, no el inicio de sesión");
+    assert.notEqual(world.stored, null);
+
+    // Vuelve la red y el reintento entra.
+    world.authOnline = true;
+    world.apiOnline = true;
+    await reopened.loadMe();
+    assert.equal(reopened.state.status, "ready");
+  });
+
+  it("abrir la app con una sesión que Auth ya rechaza sí manda al inicio", async () => {
+    const world = makeWorld();
+    await openApp(world).signIn(account("ana"));
+    world.tokenExpired = true;
+    world.refreshRejected = true;
+    const reopened = openApp(world);
+    await reopened.boot();
+    assert.equal(reopened.state.status, "signedOut");
+  });
+
+  it("la sesión se cierra con `/me` en el aire: su respuesta no deja el estudio abierto", async () => {
+    const world = makeWorld();
+    const app = openApp(world);
+    const release = deferred();
+    world.hold = release.promise;
+    const entering = app.signIn(account("ana"));
+    await tick();
+    app.signedOut();
+
+    release.resolve();
+    await entering;
+    assert.equal(app.state.status, "signedOut");
+    assert.equal(app.state.profiles, 0);
+  });
+
+  it("otra cuenta entra con el `/me` de la anterior en el aire: no se queda cargando", async () => {
+    const world = makeWorld();
+    const bea = account("bea");
+    const app = openApp(world);
+    const release = deferred();
+    world.hold = release.promise;
+    const enteringAna = app.signIn(account("ana"));
+    await tick();
+    app.signedOut();
+
+    await app.signIn(bea);
+    assert.equal(app.state.status, "ready");
+    release.resolve();
+    await enteringAna;
+    assert.equal(app.state.status, "ready");
+    assert.equal(app.state.profiles, 1);
+    assert.equal(world.stored?.account, bea);
   });
 
   it("un 401 cuyo refresco se queda sin red tampoco cierra la sesión", async () => {
@@ -481,6 +582,108 @@ describe("entrar con verificación en dos pasos", () => {
     assert.equal(world.stored?.aal, 2);
   });
 
+  it("una escritura con un token viejo no se repite ni avisa a nadie", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    const app = openApp(world);
+    await app.signIn(ana);
+    // Activa la verificación en la web; una escritura sale con el token de antes…
+    ana.factors = [TOTP];
+    const release = deferred();
+    world.hold = release.promise;
+    const writing = app.transport.request("/appointments", { method: "POST", body: {} });
+    writing.catch(() => {});
+    await tick();
+    // …y mientras está en el aire el token se renueva.
+    await world.refresh();
+    release.resolve();
+
+    await assert.rejects(writing, (cause) => code(cause) === "mfa_required");
+    assert.equal(paths(world).filter((line) => line === "POST /appointments").length, 1);
+    assert.equal(app.state.status, "ready", "no avisa: no es la sesión de ahora");
+    assert.equal(app.state.expired, false);
+  });
+
+  it("una lectura de otra cuenta no se repite con el token de la nueva", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    const bea = account("bea");
+    const app = openApp(world);
+    await app.signIn(ana);
+    ana.factors = [TOTP];
+    const release = deferred();
+    world.hold = release.promise;
+    const reading = app.transport.request("/galleries");
+    reading.catch(() => {});
+    await tick();
+    app.signedOut();
+    await app.signIn(bea);
+    release.resolve();
+
+    await assert.rejects(reading, (cause) => code(cause) === "mfa_required");
+    assert.equal(paths(world).filter((line) => line === "GET /galleries").length, 1);
+    assert.equal(app.state.status, "ready");
+    assert.equal(world.stored?.account, bea);
+  });
+
+  it("si no hay red para leer la sesión de ahora, el error es «sin conexión»", async () => {
+    const world = makeWorld();
+    const ana = account("ana");
+    const app = openApp(world);
+    await app.signIn(ana);
+    ana.factors = [TOTP];
+    const release = deferred();
+    world.hold = release.promise;
+    const reading = app.transport.request("/me");
+    reading.catch(() => {});
+    await tick();
+    world.tokenExpired = true;
+    world.authOnline = false;
+    release.resolve();
+
+    await assert.rejects(reading, (cause) => code(cause) === "offline");
+    assert.equal(app.state.status, "ready");
+    assert.equal(app.state.expired, false);
+    assert.notEqual(world.stored, null);
+  });
+
+  it("dos intentos: la respuesta tardía del primero no vuelve a entrar", async () => {
+    const world = makeWorld();
+    const app = openApp(world, { timeoutMs: 20 });
+    await app.signIn(account("ana", [TOTP]));
+    const gate = app.holdVerify();
+    await assert.rejects(app.flow.verify("123456"), (cause) => failure(cause) === "offline");
+    await app.flow.verify("123456");
+    assert.equal(app.state.status, "ready");
+    const sent = world.sent.length;
+
+    gate.resolve();
+    await tick();
+    await tick();
+    assert.equal(app.state.status, "ready");
+    assert.equal(app.state.profiles, 1, "no vuelve a pedir el perfil");
+    assert.equal(world.sent.length, sent);
+  });
+
+  it("dos intentos: un error tardío del primero no expulsa a quien ya entró", async () => {
+    const world = makeWorld();
+    const app = openApp(world, { timeoutMs: 20 });
+    await app.signIn(account("ana", [TOTP]));
+    const gate = app.holdVerify();
+    await assert.rejects(app.flow.verify("123456"), (cause) => failure(cause) === "offline");
+    await app.flow.verify("123456");
+    assert.equal(app.state.status, "ready");
+
+    // Auth responde al primero que su sesión `aal1` ya no existe.
+    world.verifyError = { code: "session_not_found", status: 403 };
+    gate.resolve();
+    await tick();
+    await tick();
+    assert.equal(app.state.status, "ready");
+    assert.equal(app.state.expired, false);
+    assert.notEqual(world.stored, null);
+  });
+
   it("tras verificar, otro `mfa_required` no vuelve a pedir el código", async () => {
     const world = makeWorld();
     const app = openApp(world);
@@ -559,6 +762,16 @@ describe("código de recuperación", () => {
     assert.equal(paths(world).filter((line) => line === "POST /mfa/recover").length, 1);
     assert.equal(app.state.recovered, 1);
     assert.equal(app.state.status, "ready");
+  });
+
+  it("si el refresco tras el canje no responde, entra igual a los pocos segundos", async () => {
+    const world = makeWorld();
+    const app = openApp(world, { timeoutMs: 400, refreshTimeoutMs: 20 });
+    await app.signIn(account("ana", [TOTP]));
+    world.refreshHangs = true;
+    await app.flow.recover(RECOVERY);
+    assert.equal(app.state.status, "ready");
+    assert.equal(app.state.recovered, 1);
   });
 
   it("reintenta una vez tras un 401 con la sesión refrescada", async () => {

@@ -62,7 +62,12 @@ export type RequestOptions = {
  * red (`offline`) o porque Auth no responde (`server`); la sesión sigue
  * guardada, así que no es un «sin sesión».
  */
-export type TokenResult = { token: string | null; failure?: "offline" | "server" | null };
+export type TokenResult = {
+  token: string | null;
+  failure?: "offline" | "server" | null;
+  /** De quién es la sesión, para no repetir una petición con otra cuenta. */
+  user?: string | null;
+};
 
 export type TransportDeps = {
   /** `…/api/studio/v1`, o vacío sin configurar. */
@@ -114,12 +119,17 @@ export function createStudioTransport(deps: TransportDeps) {
   });
   let pendingMe: Promise<unknown> | null = null;
 
-  async function accessToken(forceRefresh: boolean): Promise<string | null> {
-    const { token, failure } = await deps.token(forceRefresh);
-    if (token || !failure) return token;
-    throw failure === "offline"
+  /** Lanza si la sesión no se pudo leer; sin sesión, `token: null`. */
+  async function readToken(forceRefresh: boolean): Promise<TokenResult> {
+    const result = await deps.token(forceRefresh);
+    if (result.token || !result.failure) return result;
+    throw result.failure === "offline"
       ? new StudioApiError("offline", 0)
       : new StudioApiError("server_error", 503);
+  }
+
+  async function accessToken(forceRefresh: boolean): Promise<string | null> {
+    return (await readToken(forceRefresh)).token;
   }
 
   async function send(path: string, options: RequestOptions, token: string): Promise<Response> {
@@ -153,11 +163,13 @@ export function createStudioTransport(deps: TransportDeps) {
   }
 
   async function request<T>(path: string, options: RequestOptions): Promise<T> {
-    let token = await accessToken(false);
+    const first = await readToken(false);
+    let token = first.token;
     if (!token) {
       handlers.onUnauthorized();
       throw new StudioApiError("unauthorized", 401);
     }
+    const isRead = (options.method ?? "GET") === "GET";
 
     let response = await send(path, options, token);
 
@@ -174,7 +186,7 @@ export function createStudioTransport(deps: TransportDeps) {
     }
 
     // Solo lecturas: reintentar una escritura a ciegas podría duplicarla.
-    if (response.status === 429 && (options.method ?? "GET") === "GET") {
+    if (response.status === 429 && isRead) {
       await wait(retryDelayMs(response.headers.get("Retry-After")));
       response = await send(path, options, token);
     }
@@ -182,13 +194,15 @@ export function createStudioTransport(deps: TransportDeps) {
     let error = response.ok ? null : await errorFrom(response);
 
     // La respuesta es de un token que ya no es el de la sesión (salió antes
-    // de poner el código, o con otra cuenta): no dice nada de la de ahora.
-    // Se repite con el vigente; un `mfa_required` no llegó a ejecutar nada.
+    // de poner el código, o con otra cuenta): no dice nada de la de ahora,
+    // así que no avisa a nadie. Una lectura de la misma cuenta se repite con
+    // el token vigente; una escritura, o lo que pidió otra cuenta, no. Si la
+    // sesión de ahora no se puede leer, el error es ese (sin red), no este.
     if (error?.code === "mfa_required") {
-      const current = (await deps.token(false)).token;
-      if (current !== token) {
-        if (!current) throw error;
-        response = await send(path, options, current);
+      const current = await readToken(false);
+      if (current.token !== token) {
+        if (!current.token || !isRead || current.user !== first.user) throw error;
+        response = await send(path, options, current.token);
         error = response.ok ? null : await errorFrom(response);
       }
     }

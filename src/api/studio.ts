@@ -21,7 +21,11 @@ export { StudioApiError };
 async function sessionToken(forceRefresh: boolean): Promise<TokenResult> {
   const auth = getSupabase().auth;
   const { data, error } = forceRefresh ? await auth.refreshSession() : await auth.getSession();
-  return { token: data.session?.access_token ?? null, failure: authReadFailure(error) };
+  return {
+    token: data.session?.access_token ?? null,
+    failure: authReadFailure(error),
+    user: data.session?.user.id ?? null,
+  };
 }
 
 const transport = createStudioTransport({
