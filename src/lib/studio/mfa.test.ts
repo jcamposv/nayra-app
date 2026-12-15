@@ -2,14 +2,15 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { authReadFailure } from "./errors.ts";
 import {
-  isHalfSession,
-  mfaFailureKey,
+  MfaError,
+  mfaErrorKey,
   normalizeRecoveryCode,
   recoveryFailure,
   totpDigits,
   totpFailure,
-  verifiedTotpFactorId,
+  verifiedFactors,
   type MfaFailure,
 } from "./mfa.ts";
 
@@ -21,26 +22,25 @@ describe("verificación en dos pasos", () => {
     assert.equal(totpDigits(""), "");
   });
 
-  it("una sesión guardada sin el código no se retoma", () => {
-    assert.equal(isHalfSession({ currentLevel: "aal1", nextLevel: "aal2" }), true);
-    assert.equal(isHalfSession({ currentLevel: null, nextLevel: "aal2" }), true);
-    assert.equal(isHalfSession({ currentLevel: "aal2", nextLevel: "aal2" }), false);
-    // Sin verificación activada: entra igual que siempre.
-    assert.equal(isHalfSession({ currentLevel: "aal1", nextLevel: "aal1" }), false);
-    assert.equal(isHalfSession({ currentLevel: null, nextLevel: null }), false);
-  });
-
-  it("solo cuenta un factor TOTP verificado", () => {
-    assert.equal(verifiedTotpFactorId(undefined), null);
-    assert.equal(verifiedTotpFactorId([]), null);
-    assert.equal(
-      verifiedTotpFactorId([
+  it("distingue el factor TOTP verificado de los que solo sirven en la web", () => {
+    assert.deepEqual(verifiedFactors(undefined), { totpId: null, other: false });
+    assert.deepEqual(verifiedFactors([{ id: "a", factor_type: "totp", status: "unverified" }]), {
+      totpId: null,
+      other: false,
+    });
+    assert.deepEqual(
+      verifiedFactors([
         { id: "a", factor_type: "totp", status: "unverified" },
         { id: "b", factor_type: "phone", status: "verified" },
         { id: "c", factor_type: "totp", status: "verified" },
+        { id: "d", factor_type: "totp", status: "verified" },
       ]),
-      "c",
+      { totpId: "c", other: true },
     );
+    assert.deepEqual(verifiedFactors([{ id: "b", factor_type: "webauthn", status: "verified" }]), {
+      totpId: null,
+      other: true,
+    });
   });
 
   it("lee el código de recuperación como la web", () => {
@@ -54,6 +54,13 @@ describe("verificación en dos pasos", () => {
     assert.equal(normalizeRecoveryCode("123456"), null);
   });
 
+  it("quita los guiones tipográficos que añade un editor al pegar", () => {
+    const code = "0123456789ABCDEFGHJK";
+    for (const dash of ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2212"]) {
+      assert.equal(normalizeRecoveryCode(`01234${dash}56789${dash}ABCDE${dash}FGHJK`), code);
+    }
+  });
+
   it("clasifica los errores de Supabase Auth al comprobar el código", () => {
     const cases: [object | null, MfaFailure][] = [
       [{ code: "mfa_verification_failed", status: 422 }, "invalid"],
@@ -62,11 +69,16 @@ describe("verificación en dos pasos", () => {
       [{ code: "over_request_rate_limit", status: 429 }, "tooMany"],
       [{ status: 429 }, "tooMany"],
       [{ name: "AuthRetryableFetchError", status: 0 }, "offline"],
+      // Auth caído: auth-js lo entrega con el mismo nombre que un corte de red.
+      [{ name: "AuthRetryableFetchError", status: 500 }, "generic"],
+      [{ name: "AuthRetryableFetchError", status: 503 }, "generic"],
       [{ name: "AuthSessionMissingError", status: 400 }, "session"],
       [{ code: "session_not_found", status: 403 }, "session"],
       [{ code: "bad_jwt", status: 403 }, "session"],
+      [{ code: "mfa_verification_rejected", status: 403 }, "session"],
       [{ status: 401 }, "session"],
-      [{ code: "unexpected_failure", status: 500 }, "generic"],
+      [new MfaError("unsupported"), "unsupported"],
+      [{ code: "validation_failed", status: 400 }, "generic"],
       [null, "generic"],
     ];
     for (const [error, expected] of cases) assert.equal(totpFailure(error), expected);
@@ -75,7 +87,9 @@ describe("verificación en dos pasos", () => {
   it("clasifica los errores de la ruta de recuperación", () => {
     const cases: [object | null, MfaFailure][] = [
       [{ code: "invalid_request", status: 400 }, "invalidRecovery"],
-      [{ code: "too_many_requests", status: 429 }, "tooMany"],
+      // Cupo de la cuenta (15 min) frente al límite por IP (segundos).
+      [{ code: "too_many_requests", status: 429, reason: "recovery_attempts" }, "recoveryLocked"],
+      [{ code: "too_many_requests", status: 429, reason: null }, "rateLimited"],
       [{ code: "offline", status: 0 }, "offline"],
       [{ code: "unauthorized", status: 401 }, "session"],
       // Servidor anterior a la ruta: no es un código malo ni un bucle.
@@ -87,28 +101,51 @@ describe("verificación en dos pasos", () => {
     for (const [error, expected] of cases) assert.equal(recoveryFailure(error), expected);
   });
 
-  it("cada error tiene texto en los idiomas de la app", () => {
+  it("sin red o con Auth caído la sesión no se da por perdida", () => {
+    assert.equal(authReadFailure({ name: "AuthRetryableFetchError", status: 0 }), "offline");
+    assert.equal(authReadFailure({ name: "AuthRetryableFetchError", status: 502 }), "server");
+    assert.equal(authReadFailure({ name: "AuthApiError", status: 400 }), null);
+    assert.equal(authReadFailure({ name: "AuthSessionMissingError" }), null);
+    assert.equal(authReadFailure(null), null);
+  });
+
+  it("cada error y cada texto del paso existe en los idiomas de la app", () => {
     const failures: MfaFailure[] = [
       "invalid",
       "invalidRecovery",
       "tooMany",
+      "recoveryLocked",
+      "rateLimited",
       "offline",
       "session",
       "noFactor",
+      "unsupported",
       "unavailable",
       "generic",
     ];
+    const keys = [
+      ...failures.map((failure) => mfaErrorKey(new MfaError(failure))),
+      mfaErrorKey(new Error("otro")),
+      "studio.mfa.errors.clock",
+      "studio.mfa.errors.recoveryFormat",
+      "studio.mfa.recoveredTitle",
+      "studio.mfa.recoveredBody",
+    ];
+    type Tree = { [key: string]: string | Tree };
     for (const locale of ["es", "en", "pt-BR"]) {
-      const texts = JSON.parse(
+      const texts: Tree = JSON.parse(
         readFileSync(new URL(`../../locales/${locale}/translation.json`, import.meta.url), "utf8"),
       );
-      for (const failure of failures) {
-        const text = mfaFailureKey(failure)
+      for (const key of keys) {
+        const text = key
           .split(".")
-          .reduce((node, key) => node?.[key], texts);
-        assert.equal(typeof text, "string", `${locale}: ${mfaFailureKey(failure)}`);
+          .reduce<string | Tree | undefined>(
+            (node, part) => (typeof node === "object" ? node[part] : undefined),
+            texts,
+          );
+        assert.equal(typeof text, "string", `${locale}: ${key}`);
       }
-      assert.doesNotMatch(JSON.stringify(texts.studio.mfa), /carrete/i);
+      assert.doesNotMatch(JSON.stringify((texts.studio as Tree).mfa), /carrete/i);
     }
   });
 });

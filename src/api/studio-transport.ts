@@ -1,0 +1,259 @@
+import { retryDelayMs, type StudioErrorCode } from "../lib/studio/errors.ts";
+import { allowedWithoutApp } from "../lib/studio/plan.ts";
+
+/**
+ * Lo que el contrato de `/api/studio/v1` pide a todas las llamadas, sin
+ * React Native ni Supabase: la sesión y la red entran por `deps`, así se
+ * prueba con `node --test`.
+ *
+ *   401 → refresca la sesión y reintenta una vez; si vuelve a fallar, avisa
+ *         para cerrar sesión.
+ *   403 no_studio / email_unverified → avisa para bloquear el modo fotógrafo.
+ *   403 mfa_required → la cuenta tiene verificación en dos pasos y la sesión
+ *         no puso el código: avisa para pedirlo. Hasta que `/me` responda
+ *         bien, las demás rutas ni se mandan.
+ *   403 plan_required → el plan (Gratis) no incluye la app: avisa para volver
+ *         a pedir `/me` y mostrar la pantalla del plan. Sin cerrar sesión,
+ *         sin refrescar el token y sin reintentar. Mientras `/me` diga
+ *         `modules.app: false`, las demás rutas ni se mandan.
+ *   429 → en lecturas espera unos segundos y reintenta una vez.
+ *
+ * Sin red no se sabe nada de la sesión: nunca se cierra por eso.
+ */
+
+export class StudioApiError extends Error {
+  readonly code: StudioErrorCode;
+  readonly status: number;
+  readonly reason: string | null;
+  readonly fields: Record<string, string[]> | null;
+
+  constructor(
+    code: StudioErrorCode,
+    status: number,
+    reason: string | null = null,
+    fields: Record<string, string[]> | null = null,
+  ) {
+    super(reason ? `${code}:${reason}` : code);
+    this.name = "StudioApiError";
+    this.code = code;
+    this.status = status;
+    this.reason = reason;
+    this.fields = fields;
+  }
+}
+
+export type StudioHandlers = {
+  onUnauthorized: () => void;
+  onBlocked: (code: "no_studio" | "email_unverified") => void;
+  onPlanRequired: () => void;
+  onMfaRequired: () => void;
+};
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export type RequestOptions = {
+  method?: Method;
+  body?: unknown;
+  query?: Record<string, string | number | null | undefined>;
+};
+
+/**
+ * Access token de la sesión. `failure`: no se pudo leer ni refrescar por la
+ * red (`offline`) o porque Auth no responde (`server`); la sesión sigue
+ * guardada, así que no es un «sin sesión».
+ */
+export type TokenResult = { token: string | null; failure?: "offline" | "server" | null };
+
+export type TransportDeps = {
+  /** `…/api/studio/v1`, o vacío sin configurar. */
+  base: string;
+  token: (forceRefresh: boolean) => Promise<TokenResult>;
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  wait?: (ms: number) => Promise<void>;
+};
+
+const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function errorFrom(response: Response): Promise<StudioApiError> {
+  const payload = (await response.json().catch(() => null)) as {
+    error?: string;
+    reason?: string;
+    fields?: Record<string, string[]>;
+  } | null;
+  const code = (payload?.error ??
+    (response.status === 429 ? "too_many_requests" : "server_error")) as StudioErrorCode;
+  return new StudioApiError(code, response.status, payload?.reason ?? null, payload?.fields ?? null);
+}
+
+export function createStudioTransport(deps: TransportDeps) {
+  const wait = deps.wait ?? defaultWait;
+
+  let handlers: StudioHandlers = {
+    onUnauthorized: () => {},
+    onBlocked: () => {},
+    onPlanRequired: () => {},
+    onMfaRequired: () => {},
+  };
+
+  /**
+   * Plan sin la app, según el último `/me` (o un `plan_required`). Las
+   * pantallas siguen montadas bajo la del plan; así no piden nada. Las demás
+   * rutas esperan al primer `/me` (al abrir, las pantallas se montan antes de
+   * que salga) y al que esté en curso, para no adelantarse al plan.
+   */
+  let planLocked = false;
+  /**
+   * La sesión no pasó el segundo paso (un `mfa_required`). Igual que con el
+   * plan: las pantallas montadas bajo la del código no piden nada hasta que
+   * `/me` vuelva a responder.
+   */
+  let mfaLocked = false;
+  let markFirstMe: () => void = () => {};
+  const firstMe = new Promise<void>((resolve) => {
+    markFirstMe = resolve;
+  });
+  let pendingMe: Promise<unknown> | null = null;
+
+  async function accessToken(forceRefresh: boolean): Promise<string | null> {
+    const { token, failure } = await deps.token(forceRefresh);
+    if (token || !failure) return token;
+    throw failure === "offline"
+      ? new StudioApiError("offline", 0)
+      : new StudioApiError("server_error", 503);
+  }
+
+  async function send(path: string, options: RequestOptions, token: string): Promise<Response> {
+    const { method = "GET", body, query } = options;
+    const search = query
+      ? Object.entries(query)
+          .filter(([, value]) => value !== null && value !== undefined && value !== "")
+          .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+          .join("&")
+      : "";
+    try {
+      return await deps.fetch(`${deps.base}${path}${search ? `?${search}` : ""}`, {
+        method,
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new StudioApiError("offline", 0);
+    }
+  }
+
+  async function checkPlan(path: string, method: Method): Promise<void> {
+    if (allowedWithoutApp(path, method)) return;
+    await firstMe;
+    if (pendingMe) await pendingMe.catch(() => {});
+    if (planLocked) throw new StudioApiError("plan_required", 403);
+  }
+
+  async function request<T>(path: string, options: RequestOptions): Promise<T> {
+    let token = await accessToken(false);
+    if (!token) {
+      handlers.onUnauthorized();
+      throw new StudioApiError("unauthorized", 401);
+    }
+
+    let response = await send(path, options, token);
+
+    if (response.status === 401) {
+      const fresh = await accessToken(true);
+      if (fresh) {
+        token = fresh;
+        response = await send(path, options, token);
+      }
+      if (!fresh || response.status === 401) {
+        handlers.onUnauthorized();
+        throw new StudioApiError("unauthorized", 401);
+      }
+    }
+
+    // Solo lecturas: reintentar una escritura a ciegas podría duplicarla.
+    if (response.status === 429 && (options.method ?? "GET") === "GET") {
+      await wait(retryDelayMs(response.headers.get("Retry-After")));
+      response = await send(path, options, token);
+    }
+
+    let error = response.ok ? null : await errorFrom(response);
+
+    // La respuesta es de un token que ya no es el de la sesión (salió antes
+    // de poner el código, o con otra cuenta): no dice nada de la de ahora.
+    // Se repite con el vigente; un `mfa_required` no llegó a ejecutar nada.
+    if (error?.code === "mfa_required") {
+      const current = (await deps.token(false)).token;
+      if (current !== token) {
+        if (!current) throw error;
+        response = await send(path, options, current);
+        error = response.ok ? null : await errorFrom(response);
+      }
+    }
+
+    if (error) {
+      const { code } = error;
+      if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
+      if (code === "plan_required") {
+        planLocked = true;
+        handlers.onPlanRequired();
+      }
+      if (code === "mfa_required") {
+        mfaLocked = true;
+        handlers.onMfaRequired();
+      }
+      throw error;
+    }
+
+    return (await response.json()) as T;
+  }
+
+  return {
+    /** Lo registra el proveedor de la sesión del estudio. */
+    setHandlers(next: StudioHandlers): void {
+      handlers = next;
+    },
+
+    async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+      if (!deps.base) throw new StudioApiError("not_configured", 0);
+      await checkPlan(path, options.method ?? "GET");
+      // Después de la espera: una petición que aguardaba al primer `/me` no
+      // sale si ese `/me` pidió el segundo paso.
+      if (mfaLocked && path !== "/me") throw new StudioApiError("mfa_required", 403);
+      if (path !== "/me") return request<T>(path, options);
+      const current = request<T>(path, options);
+      pendingMe = current;
+      try {
+        const me = (await current) as { modules?: { app?: boolean } };
+        planLocked = me.modules?.app === false;
+        mfaLocked = false;
+        return me as T;
+      } finally {
+        if (pendingMe === current) pendingMe = null;
+        markFirstMe();
+      }
+    },
+
+    /**
+     * Canjea el código de recuperación de la verificación en dos pasos
+     * (`POST /mfa/recover`): quita el factor, y la sesión que ya pasó la
+     * contraseña vale sin código. Va con la sesión a medias, por eso no pasa
+     * por los bloqueos. Repetirlo es seguro: ya canjeado, responde 200.
+     */
+    async recoverMfa(code: string): Promise<void> {
+      if (!deps.base) throw new StudioApiError("not_configured", 0);
+      const options: RequestOptions = { method: "POST", body: { code } };
+      const token = await accessToken(false);
+      if (!token) throw new StudioApiError("unauthorized", 401);
+      let response = await send("/mfa/recover", options, token);
+      if (response.status === 401) {
+        const fresh = await accessToken(true);
+        if (!fresh) throw new StudioApiError("unauthorized", 401);
+        response = await send("/mfa/recover", options, fresh);
+      }
+      if (!response.ok) throw await errorFrom(response);
+    },
+  };
+}

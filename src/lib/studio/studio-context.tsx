@@ -11,16 +11,14 @@ import {
 } from "react";
 
 import { getMe, recoverMfa, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
+import i18n from "@/lib/i18n";
 import { setMode } from "@/lib/mode";
-import {
-  isHalfSession,
-  recoveryFailure,
-  totpFailure,
-  verifiedTotpFactorId,
-} from "@/lib/studio/mfa";
+import { inform } from "@/lib/studio/confirm";
+import { createMfaFlow } from "@/lib/studio/mfa-flow";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
+import { withinTimeout } from "@/lib/with-timeout";
 
 /**
  * Sesión del fotógrafo. Vive en el layout raíz para que el arranque y los
@@ -56,9 +54,9 @@ type StudioState = {
    */
   generation: number;
   signIn: (email: string, password: string) => Promise<void>;
-  /** Segundo paso: el código de 6 dígitos. Lanza el error de Supabase Auth. */
+  /** Segundo paso: el código de 6 dígitos. Lanza `MfaError`. */
   verifyMfa: (code: string) => Promise<void>;
-  /** Segundo paso sin el teléfono. Lanza el `StudioApiError` de la ruta. */
+  /** Segundo paso sin el teléfono: el código de recuperación. Lanza `MfaError`. */
   recoverWithCode: (code: string) => Promise<void>;
   /** Vuelve al inicio de sesión desde el segundo paso. */
   cancelMfa: () => Promise<void>;
@@ -70,13 +68,24 @@ type StudioState = {
 const RETRY_BASE_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
-const StudioContext = createContext<StudioState | null>(null);
+/** Espera máxima a que termine una salida anterior antes de un inicio nuevo. */
+const LEAVE_WAIT_MS = 5_000;
 
-/** Fallo inesperado del segundo paso. Solo el motivo: nunca el código ni el token. */
-function warnMfa(cause: unknown): void {
-  const { code, status } = (cause ?? {}) as { code?: unknown; status?: unknown };
-  console.warn("Falló la verificación en dos pasos", code, status);
-}
+/**
+ * Segundo paso del inicio de sesión (ver `mfa-flow.ts`). Supabase se pide al
+ * usarlo, no al importar: sin configurar, `getSupabase` lanza.
+ */
+const mfaFlow = createMfaFlow({
+  auth: {
+    listFactors: () => getSupabase().auth.mfa.listFactors(),
+    challengeAndVerify: (params) => getSupabase().auth.mfa.challengeAndVerify(params),
+    refreshSession: () => getSupabase().auth.refreshSession(),
+    signOut: () => getSupabase().auth.signOut({ scope: "local" }),
+  },
+  recover: recoverMfa,
+});
+
+const StudioContext = createContext<StudioState | null>(null);
 
 export function useStudio(): StudioState {
   const value = useContext(StudioContext);
@@ -92,17 +101,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [expired, setExpired] = useState(false);
   const [generation, setGeneration] = useState(0);
   const loading = useRef(false);
-  // El código solo se pide justo después de escribir la contraseña. Una
-  // sesión a medias que aparece de otro modo (la app se cerró en ese paso, o
-  // la verificación se activó en la web) vuelve al inicio de sesión.
-  const awaitingCode = useRef(false);
-  const factorId = useRef<string | null>(null);
 
   const loadMe = useCallback(async () => {
     if (loading.current) return;
     loading.current = true;
     try {
       const profile = await getMe();
+      mfaFlow.profileLoaded();
       setMe(profile);
       setBlocked(null);
       setLoadError(null);
@@ -148,7 +153,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
-    awaitingCode.current = false;
+    mfaFlow.reset();
     setExpired(true);
     setMe(null);
     setStatus("signedOut");
@@ -171,10 +176,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setStatus("plan");
         void loadMe();
       },
-      onMfaRequired: () => {
-        if (awaitingCode.current) setStatus("mfa");
-        else expire();
-      },
+      onMfaRequired: mfaFlow.mfaRequired,
+    });
+    mfaFlow.setHandlers({
+      loadProfile: loadMe,
+      setStatus,
+      expire,
+      onRecovered: () =>
+        inform(i18n.t("studio.mfa.recoveredTitle"), i18n.t("studio.mfa.recoveredBody")),
+      warn: (code, status) => console.warn("Falló la verificación en dos pasos", code, status),
     });
   }, [expire, loadMe]);
 
@@ -184,18 +194,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     let active = true;
     auth
       .getSession()
-      .then(async ({ data }) => {
+      .then(({ data }) => {
         if (!active) return;
-        if (!data.session) {
-          setStatus("signedOut");
-          return;
-        }
-        // La app se cerró en el paso del código: esa sesión no se retoma.
-        // Se mira en el token guardado, sin red.
-        const level = await auth.mfa.getAuthenticatorAssuranceLevel();
-        if (!active) return;
-        if (level.data && isHalfSession(level.data)) expire();
-        else void loadMe();
+        if (data.session) void loadMe();
+        else setStatus("signedOut");
       })
       .catch((cause) => {
         console.warn("No se pudo leer la sesión del fotógrafo", cause);
@@ -203,6 +205,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       });
     const { data } = auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
+        mfaFlow.reset();
         setMe(null);
         setStatus("signedOut");
       }
@@ -211,14 +214,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       active = false;
       data.subscription.unsubscribe();
     };
-  }, [loadMe, expire]);
+  }, [loadMe]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
+      // Si se acaba de volver desde el código, ese cierre termina primero:
+      // llegando después borraría la sesión nueva.
+      await withinTimeout(mfaFlow.idle(), LEAVE_WAIT_MS, undefined);
       const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
-      awaitingCode.current = true;
-      factorId.current = verifiedTotpFactorId(data.user?.factors);
+      mfaFlow.begin(data.user?.factors);
       setExpired(false);
       setStatus("loading");
       await loadMe();
@@ -226,69 +231,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [loadMe],
   );
 
-  // Con el segundo paso resuelto, otro `mfa_required` ya no vuelve a pedir el
-  // código: iría al inicio de sesión. Así no hay bucle.
-  const enter = useCallback(async () => {
-    awaitingCode.current = false;
-    setStatus("loading");
-    await loadMe();
-  }, [loadMe]);
-
-  const verifyMfa = useCallback(
-    async (code: string) => {
-      const auth = getSupabase().auth;
-      try {
-        if (!factorId.current) {
-          const { data, error } = await auth.mfa.listFactors();
-          if (error) throw error;
-          factorId.current = verifiedTotpFactorId(data.all);
-        }
-        // Sin factor, la cuenta ya no tiene la verificación: `/me` decide.
-        if (factorId.current) {
-          const { error } = await auth.mfa.challengeAndVerify({ factorId: factorId.current, code });
-          if (error) throw error;
-        }
-      } catch (cause) {
-        const failure = totpFailure(cause);
-        if (failure === "session") {
-          expire();
-          return;
-        }
-        if (failure === "generic") warnMfa(cause);
-        if (failure !== "noFactor") throw cause;
-        factorId.current = null;
-      }
-      await enter();
-    },
-    [enter, expire],
-  );
-
-  const recoverWithCode = useCallback(
-    async (code: string) => {
-      try {
-        await recoverMfa(code);
-      } catch (cause) {
-        const failure = recoveryFailure(cause);
-        if (failure === "generic") warnMfa(cause);
-        if (failure !== "session") throw cause;
-        expire();
-        return;
-      }
-      factorId.current = null;
-      await enter();
-    },
-    [enter, expire],
-  );
-
-  const cancelMfa = useCallback(async () => {
-    awaitingCode.current = false;
-    factorId.current = null;
-    setStatus("signedOut");
-    const { error } = await getSupabase().auth.signOut({ scope: "local" });
-    if (error) console.warn("No se pudo cerrar la sesión en el servidor", error.code);
-  }, []);
-
   const signOut = useCallback(async () => {
+    mfaFlow.reset();
     // Primero el token de push: después ya no hay sesión para borrarlo.
     await unregisterPushDevice();
     // `local`: cierra solo este teléfono, no la sesión de la web.
@@ -355,26 +299,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       expired,
       generation,
       signIn,
-      verifyMfa,
-      recoverWithCode,
-      cancelMfa,
+      verifyMfa: mfaFlow.verify,
+      recoverWithCode: mfaFlow.recover,
+      cancelMfa: mfaFlow.cancel,
       signOut,
       reload,
     }),
-    [
-      status,
-      me,
-      blocked,
-      loadError,
-      expired,
-      generation,
-      signIn,
-      verifyMfa,
-      recoverWithCode,
-      cancelMfa,
-      signOut,
-      reload,
-    ],
+    [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

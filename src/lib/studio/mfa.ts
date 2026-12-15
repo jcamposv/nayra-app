@@ -15,22 +15,22 @@ export function totpDigits(input: string): string {
   return input.replace(/\D/g, "").slice(0, TOTP_LENGTH);
 }
 
-/** La sesión guardada pasó la contraseña pero le falta el código. */
-export function isHalfSession(level: {
-  currentLevel: string | null;
-  nextLevel: string | null;
-}): boolean {
-  return level.nextLevel === "aal2" && level.currentLevel !== "aal2";
-}
+export type Factor = { id: string; factor_type: string; status: string };
 
-/** Factor TOTP verificado de la cuenta, o `null` si no la tiene activada. */
-export function verifiedTotpFactorId(
-  factors: readonly { id: string; factor_type: string; status: string }[] | null | undefined,
-): string | null {
-  return (
-    factors?.find((factor) => factor.factor_type === "totp" && factor.status === "verified")?.id ??
-    null
-  );
+/**
+ * Lo que la cuenta tiene verificado: el factor TOTP que la app sabe comprobar
+ * (el primero, como la web) y si hay de otro tipo (teléfono, llave de acceso),
+ * que solo se resuelven en la web.
+ */
+export function verifiedFactors(factors: readonly Factor[] | null | undefined): {
+  totpId: string | null;
+  other: boolean;
+} {
+  const verified = (factors ?? []).filter((factor) => factor.status === "verified");
+  return {
+    totpId: verified.find((factor) => factor.factor_type === "totp")?.id ?? null,
+    other: verified.some((factor) => factor.factor_type !== "totp"),
+  };
 }
 
 // Mismo formato que la web (`recovery-code-format.ts`): base32 de Crockford.
@@ -44,7 +44,8 @@ const RECOVERY_LENGTH = 20;
 export function normalizeRecoveryCode(input: string): string | null {
   const code = input
     .toUpperCase()
-    .replace(/[\s-]/g, "")
+    // También los guiones que pone un editor de texto al pegar (‐ ‑ – — −).
+    .replace(/[\s\-\u2010-\u2015\u2212]/g, "")
     .replace(/O/g, "0")
     .replace(/[IL]/g, "1");
   if (code.length !== RECOVERY_LENGTH) return null;
@@ -56,19 +57,35 @@ export function normalizeRecoveryCode(input: string): string | null {
  * Por qué no pasó el segundo paso. `session`: la sesión a medias ya no existe
  * y toca iniciar sesión de nuevo. `noFactor`: la cuenta ya no tiene la
  * verificación (la quitaron desde la web): la sesión vale sin código.
- * `unavailable`: el servidor todavía no tiene la ruta de recuperación.
+ * `unsupported`: su verificación no es TOTP. `recoveryLocked`: gastó los
+ * intentos del código de recuperación (15 min); `rateLimited`, el límite por
+ * IP de la API (segundos). `unavailable`: el servidor todavía no tiene la
+ * ruta de recuperación.
  */
 export type MfaFailure =
   | "invalid"
   | "invalidRecovery"
   | "tooMany"
+  | "recoveryLocked"
+  | "rateLimited"
   | "offline"
   | "session"
   | "noFactor"
+  | "unsupported"
   | "unavailable"
   | "generic";
 
-type ErrorShape = { code?: unknown; name?: unknown; status?: unknown };
+/** Fallo del segundo paso ya clasificado: la pantalla solo pone el texto. */
+export class MfaError extends Error {
+  readonly failure: MfaFailure;
+  constructor(failure: MfaFailure) {
+    super(failure);
+    this.name = "MfaError";
+    this.failure = failure;
+  }
+}
+
+type ErrorShape = { code?: unknown; name?: unknown; status?: unknown; reason?: unknown };
 
 const SESSION_CODES = new Set([
   "session_not_found",
@@ -79,16 +96,22 @@ const SESSION_CODES = new Set([
   "refresh_token_already_used",
   "user_not_found",
   "user_banned",
+  // Un hook de intentos que rechaza cierra todas las sesiones.
+  "mfa_verification_rejected",
 ]);
 
 /** Error de Supabase Auth al comprobar el código de 6 dígitos. */
 export function totpFailure(error: unknown): MfaFailure {
+  if (error instanceof MfaError) return error.failure;
   const { code, name, status } = (error ?? {}) as ErrorShape;
   // Vencido: el código dura 30 s y Auth no distingue «mal» de «tarde».
   if (code === "mfa_verification_failed" || code === "mfa_challenge_expired") return "invalid";
   if (code === "mfa_factor_not_found") return "noFactor";
   if (code === "over_request_rate_limit" || status === 429) return "tooMany";
-  if (name === "AuthRetryableFetchError" || status === 0) return "offline";
+  // Solo sin respuesta: un 5xx de Auth llega con el mismo nombre y no es la
+  // conexión de quien escribe.
+  if (status === 0) return "offline";
+  if (name === "AuthRetryableFetchError") return "generic";
   if (name === "AuthSessionMissingError" || status === 401) return "session";
   if (typeof code === "string" && SESSION_CODES.has(code)) return "session";
   return "generic";
@@ -96,9 +119,12 @@ export function totpFailure(error: unknown): MfaFailure {
 
 /** Error de `POST /mfa/recover` (`StudioApiError`) al canjear el código. */
 export function recoveryFailure(error: unknown): MfaFailure {
-  const { code, status } = (error ?? {}) as ErrorShape;
+  if (error instanceof MfaError) return error.failure;
+  const { code, status, reason } = (error ?? {}) as ErrorShape;
   if (code === "invalid_request") return "invalidRecovery";
-  if (code === "too_many_requests" || status === 429) return "tooMany";
+  if (code === "too_many_requests" || status === 429) {
+    return reason === "recovery_attempts" ? "recoveryLocked" : "rateLimited";
+  }
   if (code === "offline") return "offline";
   if (code === "unauthorized" || status === 401) return "session";
   // Un servidor anterior a la ruta responde 404: no es un código malo.
@@ -110,10 +136,15 @@ const MESSAGES: Partial<Record<MfaFailure, string>> = {
   invalid: "studio.mfa.errors.invalid",
   invalidRecovery: "studio.mfa.errors.invalidRecovery",
   tooMany: "studio.mfa.errors.tooMany",
+  recoveryLocked: "studio.mfa.errors.recoveryLocked",
+  rateLimited: "studio.errors.tooManyRequests",
   offline: "errors.offline",
+  unsupported: "studio.mfa.errors.unsupported",
   unavailable: "studio.mfa.errors.recoveryUnavailable",
 };
 
-export function mfaFailureKey(failure: MfaFailure): string {
+/** Texto de un fallo que lanzó el flujo (`MfaError`); cualquier otro, genérico. */
+export function mfaErrorKey(error: unknown): string {
+  const failure = error instanceof MfaError ? error.failure : "generic";
   return MESSAGES[failure] ?? "errors.generic";
 }

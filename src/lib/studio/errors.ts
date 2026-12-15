@@ -54,3 +54,14 @@ export function retryDelayMs(retryAfter: string | null): number {
   if (!Number.isFinite(seconds)) return 2000;
   return Math.min(10_000, Math.max(1000, seconds * 1000));
 }
+
+/**
+ * Por qué Supabase Auth no pudo dar la sesión, cuando NO es que no exista:
+ * sin red (`offline`) o Auth caído (`server`). En los dos casos la sesión
+ * sigue guardada en el teléfono; cualquier otro error, `null`.
+ */
+export function authReadFailure(error: unknown): "offline" | "server" | null {
+  const { name, status } = (error ?? {}) as { name?: unknown; status?: unknown };
+  if (name !== "AuthRetryableFetchError") return null;
+  return status === 0 ? "offline" : "server";
+}
