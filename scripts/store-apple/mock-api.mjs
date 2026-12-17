@@ -39,14 +39,20 @@ const ids = ["f1", "f2", "f3", "f4"];
 const selected = new Set(["f1", "f3"]);
 const exp = () => new Date(Date.now() + 86400e3 * 30).toISOString();
 const sig = (id) => ({ id, url: `${BASE}/img/${id}.jpg`, expiresAt: exp(), code: String(ids.indexOf(id) + 1).padStart(3, "0") });
-const body = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b ? JSON.parse(b) : {})); });
+const body = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => { try { r(b ? JSON.parse(b) : {}); } catch { r(null); } }); });
 http.createServer(async (req, res) => {
   const u = new URL(req.url, BASE);
   const json = (o, s = 200) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
-  if (u.pathname.startsWith("/img/")) { res.writeHead(200, { "content-type": "image/jpeg" }); return res.end(readFileSync(`${PHOTOS}/${u.pathname.slice(5)}`)); }
+  if (u.pathname.startsWith("/img/")) {
+    const id = u.pathname.slice(5).replace(/\.jpg$/, "");
+    if (!Object.hasOwn(dims, id)) return json({ error: "not_found" }, 404);
+    res.writeHead(200, { "content-type": "image/jpeg" });
+    return res.end(readFileSync(`${PHOTOS}/${id}.jpg`));
+  }
   const p = u.pathname.replace("/api/client/v1", "");
   console.log(req.method, p);
   const b = req.method === "POST" ? await body(req) : {};
+  if (b === null) return json({ error: "invalid_request" }, 400);
   if (p === "/session") return json({ session: { token: "demo", expiresAt: exp() }, gallery: { id: "demo", title: T.title, studioName: T.studio } });
   if (p === "/gallery") return json({
     gallery: { id: "demo", title: T.title, status: "published", selectionLimit: 3, extraPhotoPriceCents: null, currency: "USD", expiresAt: null, selectionSubmittedAt: null, hasCover: false, favoritesEnabled: true, coverThumb: null, searchEnabled: false },
@@ -60,4 +66,4 @@ http.createServer(async (req, res) => {
   if (p === "/downloads/redeem" || p === "/downloads") return json({ grant: "g", expiresAt: exp(), zipUrl: `${BASE}/img/f1.jpg`, items: ids.slice(0, 2).map((id, i) => ({ name: `${id}.jpg`, url: `${BASE}/img/${id}.jpg`, code: String(i + 1).padStart(3, "0"), photoId: id })) });
   if (p === "/gallery/cover") return json({ url: `${BASE}/img/f1.jpg`, expiresAt: exp() });
   json({ error: "not_found" }, 404);
-}).listen(PORT, () => console.log("mock on", PORT));
+}).listen(PORT, "127.0.0.1", () => console.log("mock on", PORT));
