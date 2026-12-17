@@ -140,6 +140,8 @@ describe("verificación en dos pasos", () => {
       "studio.mfa.errors.recoveryFormat",
       "studio.mfa.recoveredTitle",
       "studio.mfa.recoveredBody",
+      // El botón del teclado numérico de iOS en el campo del código.
+      "studio.common.done",
     ];
     type Tree = { [key: string]: string | Tree };
     for (const locale of ["es", "en", "pt-BR"]) {

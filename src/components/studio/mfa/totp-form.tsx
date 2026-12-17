@@ -77,6 +77,8 @@ export function TotpForm({ onBusyChange }: { onBusyChange: (busy: boolean) => vo
         textContentType="oneTimeCode"
         autoCorrect={false}
         returnKeyType="done"
+        // iOS: el botón sobre el teclado numérico, en el idioma de la app.
+        inputAccessoryViewButtonLabel={t("studio.common.done")}
         onSubmitEditing={() => void submit(code)}
         style={styles.code}
       />
