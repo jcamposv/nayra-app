@@ -60,7 +60,7 @@ http.createServer(async (req, res) => {
     photos: ids.map((id, i) => ({ id, w: dims[id][0], h: dims[id][1], position: i, code: String(i + 1).padStart(3, "0"), sectionId: null })),
     selectedPhotoIds: [...selected], thumbs: ids.map(sig),
   });
-  if (p === "/photo-urls") return json({ urls: b.ids.map(sig), missing: [] });
+  if (p === "/photo-urls") return Array.isArray(b.ids) ? json({ urls: b.ids.map(sig), missing: [] }) : json({ error: "invalid_request" }, 400);
   if (p.startsWith("/photos/")) { const id = p.split("/")[2]; return json({ url: `${BASE}/img/${id}.jpg`, expiresAt: exp(), width: (dims[id] ?? dims.f1)[0], height: (dims[id] ?? dims.f1)[1] }); }
   if (p === "/selections/toggle") { selected.has(b.photoId) ? selected.delete(b.photoId) : selected.add(b.photoId); return json({ selected: selected.has(b.photoId), count: selected.size }); }
   if (p === "/downloads/redeem" || p === "/downloads") return json({ grant: "g", expiresAt: exp(), zipUrl: `${BASE}/img/f1.jpg`, items: ids.slice(0, 2).map((id, i) => ({ name: `${id}.jpg`, url: `${BASE}/img/${id}.jpg`, code: String(i + 1).padStart(3, "0"), photoId: id })) });

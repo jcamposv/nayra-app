@@ -44,9 +44,12 @@ async function lines(arr, size, { canvasW, maxW, family = SERIF, color = CREAM, 
 }
 
 /** Ornamento de las capturas es-MX: se recorta y la luminancia pasa a alfa. */
-async function ornament(file, box, scale = 1) {
-  const crop = await sharp(`${ES}/${file}`).extract(box).toBuffer();
-  const g = await sharp(crop).greyscale().linear(255 / 150, -50 * (255 / 150)).raw().toBuffer();
+async function ornament(file, box, scale = 1, blank = null) {
+  const lo = 50;
+  let crop = await sharp(`${ES}/${file}`).extract(box).toBuffer();
+  // `blank` tapa un rectángulo del recorte (restos del aparato de la captura es-MX que no son del adorno)
+  if (blank) crop = await sharp(crop).composite([{ input: { create: { width: blank.w, height: blank.h, channels: 3, background: "#000" } }, left: blank.x, top: blank.y }]).toBuffer();
+  const g = await sharp(crop).greyscale().linear(255 / 150, -lo * (255 / 150)).raw().toBuffer();
   const { width, height } = box;
   const rgb = await sharp({ create: { width, height, channels: 3, background: CREAM } }).raw().toBuffer();
   let img = sharp(rgb, { raw: { width, height, channels: 3 } }).joinChannel(g, { raw: { width, height, channels: 1 } });
@@ -57,6 +60,17 @@ async function ornament(file, box, scale = 1) {
 
 const roundMask = (w, h, r) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${r}" ry="${r}" fill="#fff"/></svg>`);
 
+/** El simulador de iPad dibuja el tirador de tamaño de ventana en la esquina inferior derecha: se tapa repitiendo hacia la derecha el píxel de cada fila. */
+async function clearResizeHandle(buf, w, h) {
+  const { data, info } = await sharp(buf).raw().toBuffer({ resolveWithObject: true });
+  const ch = info.channels, size = 110;
+  for (let y = h - size; y < h; y++) {
+    const src = (y * w + (w - size - 4)) * ch;
+    for (let x = w - size; x < w; x++) for (let c = 0; c < ch; c++) data[(y * w + x) * ch + c] = data[src + c];
+  }
+  return sharp(data, { raw: { width: w, height: h, channels: ch } }).png().toBuffer();
+}
+
 /** Aparato: marco negro con borde y, en iPhone, la isla. El alto se corta en el lienzo. */
 async function device(rawFile, { outerW, bezel, screenRadiusK, island, rawW, rawH }) {
   const screenW = outerW - 2 * bezel;
@@ -64,7 +78,9 @@ async function device(rawFile, { outerW, bezel, screenRadiusK, island, rawW, raw
   const outerH = screenH + 2 * bezel;
   const sr = Math.round(screenW * screenRadiusK);
   const or = sr + bezel;
-  let screen = await sharp(rawFile).resize({ width: screenW, height: screenH }).removeAlpha().png().toBuffer();
+  let rawBuf = await sharp(rawFile).removeAlpha().png().toBuffer();
+  if (!island) rawBuf = await clearResizeHandle(rawBuf, rawW, rawH);
+  let screen = await sharp(rawBuf).resize({ width: screenW, height: screenH }).png().toBuffer();
   screen = await sharp(screen).composite([{ input: roundMask(screenW, screenH, sr), blend: "dest-in" }]).png().toBuffer();
   const frame = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${outerW}" height="${outerH}">
     <rect x="1.5" y="1.5" width="${outerW - 3}" height="${outerH - 3}" rx="${or}" fill="#050505" stroke="#4a4a4d" stroke-width="3"/>
@@ -86,18 +102,18 @@ const FAMILY = {
     intro: { size: 215, max: 1000, cy: 850, subSize: 56, subCy: 1370, logo: { esFile: "APP_IPHONE_65/1-ios.png", box: { left: 100, top: 1600, width: 1050, height: 420 }, x: 100, y: 1600 } },
     access: { size: 235, max: 900, cy: 540, dev: { outerW: 1080, bezel: 26, top: 860 }, leaves: { box: { left: 850, top: 0, width: 392, height: 320 }, x: 850, y: 0, scale: 1 } },
     shot: { dev: { outerW: 800, bezel: 22, top: 150 }, cy: 2150 },
-    sunburst: { box: { left: 890, top: 2350, width: 280, height: 310 }, x: 1035, y: 2345, scale: 0.7 },
-    arrow: { box: { left: 30, top: 1990, width: 200, height: 340 }, x: 30, y: 2050, scale: 0.7 },
+    sunburst: { box: { left: 915, top: 2350, width: 255, height: 310 }, x: 1053, y: 2345, scale: 0.7 },
+    arrow: { box: { left: 30, top: 1895, width: 200, height: 435 }, x: 30, y: 1984, scale: 0.7 },
     ext: "ios",
   },
   ipad: {
     W: 2064, H: 2752, rawW: 2064, rawH: 2752, island: false, screenRadiusK: 0.05,
     rawDir: "ipad", titleSize: 235, titleMax: 1700,
     intro: { size: 250, max: 1500, cy: 800, subSize: 78, subCy: 1450, logo: { esFile: "APP_IPAD_PRO_3GEN_129/1-ipad.png", box: { left: 420, top: 1640, width: 1130, height: 440 }, x: 420, y: 1640 } },
-    access: { size: 300, max: 1500, cy: 430, dev: { outerW: 1700, bezel: 50, top: 780 }, leaves: { box: { left: 850, top: 0, width: 392, height: 320 }, x: 1630, y: 0, scale: 1.1, esFile: "APP_IPHONE_65/2-ios.png" } },
+    access: { size: 300, max: 1500, cy: 430, dev: { outerW: 1700, bezel: 50, top: 780 }, leaves: { box: { left: 850, top: 0, width: 392, height: 320 }, x: 1633, y: 0, scale: 1.1, esFile: "APP_IPHONE_65/2-ios.png" } },
     shot: { dev: { outerW: 1500, bezel: 56, top: 120 }, cy: 2430 },
-    sunburst: { box: { left: 890, top: 2350, width: 280, height: 310 }, x: 1640, y: 2400, scale: 0.9, esFile: "APP_IPHONE_65/4-ios.png" },
-    arrow: { box: { left: 30, top: 1990, width: 200, height: 340 }, x: 250, y: 2350, scale: 1.0, esFile: "APP_IPHONE_65/5-ios.png" },
+    sunburst: { box: { left: 915, top: 2350, width: 255, height: 310 }, x: 1663, y: 2400, scale: 0.9, esFile: "APP_IPHONE_65/4-ios.png" },
+    arrow: { box: { left: 30, top: 1895, width: 200, height: 435 }, x: 250, y: 2255, scale: 1.0, esFile: "APP_IPHONE_65/5-ios.png" },
     ext: "ipad",
   },
 };
@@ -131,7 +147,7 @@ async function build(locale, fam, kind, rawDir) {
     const cy = Math.max(F.shot.cy, devBottom + (F.H - devBottom) / 2);
     await place(T[kind], F.titleSize, F.titleMax, cy);
     if (kind === "gallery") { const s = F.sunburst; comps.push({ input: await ornament(s.esFile ?? "APP_IPHONE_65/4-ios.png", s.box, s.scale), left: s.x, top: s.y }); }
-    if (kind === "download") { const a = F.arrow; comps.push({ input: await ornament(a.esFile ?? "APP_IPHONE_65/5-ios.png", a.box, a.scale), left: a.x, top: a.y }); }
+    if (kind === "download") { const a = F.arrow; comps.push({ input: await ornament(a.esFile ?? "APP_IPHONE_65/5-ios.png", a.box, a.scale, { x: 140, y: 0, w: 60, h: 100 }), left: a.x, top: a.y }); }
   }
   return sharp({ create: { width: F.W, height: F.H, channels: 3, background: "#111" } }).composite(comps);
 }
