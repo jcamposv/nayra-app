@@ -29,7 +29,23 @@
         "marketingUrl": "https://www.nayraphoto.com",
         "supportUrl": "https://www.nayraphoto.com",
         "privacyPolicyUrl": "https://www.nayraphoto.com/terms",
-        "privacyChoicesUrl": "https://www.nayraphoto.com/privacy"
+        "privacyChoicesUrl": "https://www.nayraphoto.com/privacy",
+        "screenshots": {
+          "APP_IPAD_PRO_3GEN_129": [
+            "store/apple/screenshot/en-US/APP_IPAD_PRO_3GEN_129/1-ipad.jpg",
+            "store/apple/screenshot/en-US/APP_IPAD_PRO_3GEN_129/2-ipad.jpg",
+            "store/apple/screenshot/en-US/APP_IPAD_PRO_3GEN_129/3-ipad.jpg",
+            "store/apple/screenshot/en-US/APP_IPAD_PRO_3GEN_129/4-ipad.jpg",
+            "store/apple/screenshot/en-US/APP_IPAD_PRO_3GEN_129/5-ipad.jpg"
+          ],
+          "APP_IPHONE_65": [
+            "store/apple/screenshot/en-US/APP_IPHONE_65/1-ios.jpg",
+            "store/apple/screenshot/en-US/APP_IPHONE_65/2-ios.jpg",
+            "store/apple/screenshot/en-US/APP_IPHONE_65/3-ios.jpg",
+            "store/apple/screenshot/en-US/APP_IPHONE_65/4-ios.jpg",
+            "store/apple/screenshot/en-US/APP_IPHONE_65/5-ios.jpg"
+          ]
+        }
       },
       "es-MX": {
         "title": "Nayra",
@@ -135,7 +151,23 @@
         "marketingUrl": "https://www.nayraphoto.com",
         "supportUrl": "https://www.nayraphoto.com",
         "privacyPolicyUrl": "https://www.nayraphoto.com/terms",
-        "privacyChoicesUrl": "https://www.nayraphoto.com/privacy"
+        "privacyChoicesUrl": "https://www.nayraphoto.com/privacy",
+        "screenshots": {
+          "APP_IPAD_PRO_3GEN_129": [
+            "store/apple/screenshot/pt-BR/APP_IPAD_PRO_3GEN_129/1-ipad.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPAD_PRO_3GEN_129/2-ipad.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPAD_PRO_3GEN_129/3-ipad.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPAD_PRO_3GEN_129/4-ipad.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPAD_PRO_3GEN_129/5-ipad.jpg"
+          ],
+          "APP_IPHONE_65": [
+            "store/apple/screenshot/pt-BR/APP_IPHONE_65/1-ios.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPHONE_65/2-ios.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPHONE_65/3-ios.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPHONE_65/4-ios.jpg",
+            "store/apple/screenshot/pt-BR/APP_IPHONE_65/5-ios.jpg"
+          ]
+        }
       }
     },
     "categories": [
