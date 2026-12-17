@@ -10,19 +10,35 @@ import {
   type ReactNode,
 } from "react";
 
-import { getMe, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
+import { getMe, recoverMfa, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
+import i18n from "@/lib/i18n";
 import { setMode } from "@/lib/mode";
+import { inform } from "@/lib/studio/confirm";
+import { createMfaFlow } from "@/lib/studio/mfa-flow";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
+import { hasSessionToLoad } from "@/lib/studio/errors";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
+import { withinTimeout } from "@/lib/with-timeout";
 
 /**
  * Sesión del fotógrafo. Vive en el layout raíz para que el arranque y los
  * avisos sepan si hay sesión; el modo cliente no la usa.
  */
 
-/** `plan`: hay sesión, pero el plan (Gratis) no incluye la app. */
-export type StudioStatus = "loading" | "signedOut" | "ready" | "blocked" | "plan" | "error";
+/**
+ * `plan`: hay sesión, pero el plan (Gratis) no incluye la app. `mfa`: la
+ * contraseña pasó y falta el código de la verificación en dos pasos; la
+ * sesión todavía no sirve para nada más.
+ */
+export type StudioStatus =
+  | "loading"
+  | "signedOut"
+  | "mfa"
+  | "ready"
+  | "blocked"
+  | "plan"
+  | "error";
 export type BlockReason = "no_studio" | "email_unverified";
 
 type StudioState = {
@@ -39,6 +55,12 @@ type StudioState = {
    */
   generation: number;
   signIn: (email: string, password: string) => Promise<void>;
+  /** Segundo paso: el código de 6 dígitos. Lanza `MfaError`. */
+  verifyMfa: (code: string) => Promise<void>;
+  /** Segundo paso sin el teléfono: el código de recuperación. Lanza `MfaError`. */
+  recoverWithCode: (code: string) => Promise<void>;
+  /** Vuelve al inicio de sesión desde el segundo paso. */
+  cancelMfa: () => Promise<void>;
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
 };
@@ -46,6 +68,23 @@ type StudioState = {
 /** Reintento del perfil sin red: 3 s, 6 s, 12 s… hasta 30 s. */
 const RETRY_BASE_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
+
+/** Espera máxima a que termine una salida anterior antes de un inicio nuevo. */
+const LEAVE_WAIT_MS = 5_000;
+
+/**
+ * Segundo paso del inicio de sesión (ver `mfa-flow.ts`). Supabase se pide al
+ * usarlo, no al importar: sin configurar, `getSupabase` lanza.
+ */
+const mfaFlow = createMfaFlow({
+  auth: {
+    listFactors: () => getSupabase().auth.mfa.listFactors(),
+    challengeAndVerify: (params) => getSupabase().auth.mfa.challengeAndVerify(params),
+    refreshSession: () => getSupabase().auth.refreshSession(),
+    signOut: () => getSupabase().auth.signOut({ scope: "local" }),
+  },
+  recover: recoverMfa,
+});
 
 const StudioContext = createContext<StudioState | null>(null);
 
@@ -62,13 +101,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const [generation, setGeneration] = useState(0);
-  const loading = useRef(false);
+  // Época de la sesión cuyo perfil se está pidiendo, o `null`.
+  const loading = useRef<number | null>(null);
 
   const loadMe = useCallback(async () => {
-    if (loading.current) return;
-    loading.current = true;
+    const epoch = mfaFlow.epoch();
+    if (loading.current === epoch) return;
+    loading.current = epoch;
     try {
       const profile = await getMe();
+      // La sesión se cerró (o entró otra) con `/me` en el aire: ese perfil
+      // ya no es de nadie.
+      if (epoch !== mfaFlow.epoch()) return;
+      mfaFlow.profileLoaded();
       setMe(profile);
       setBlocked(null);
       setLoadError(null);
@@ -88,6 +133,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         console.warn("No se pudo registrar el teléfono para avisos", cause);
       });
     } catch (cause) {
+      if (epoch !== mfaFlow.epoch()) return;
       if (cause instanceof StudioApiError) {
         if (cause.code === "no_studio" || cause.code === "email_unverified") {
           setBlocked(cause.code);
@@ -98,8 +144,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           setStatus("plan");
           return;
         }
-        // El 401 ya lo resolvió `onUnauthorized`.
-        if (cause.code === "unauthorized") return;
+        // El 401 ya lo resolvió `onUnauthorized`, y el segundo paso,
+        // `onMfaRequired`.
+        if (cause.code === "unauthorized" || cause.code === "mfa_required") return;
         setLoadError(cause.code === "offline" ? "errors.offline" : "errors.generic");
       } else {
         console.error("No se pudo cargar el perfil del estudio", cause);
@@ -107,12 +154,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       setStatus("error");
     } finally {
-      loading.current = false;
+      if (loading.current === epoch) loading.current = null;
     }
   }, []);
 
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
+    mfaFlow.reset();
     setExpired(true);
     setMe(null);
     setStatus("signedOut");
@@ -135,6 +183,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setStatus("plan");
         void loadMe();
       },
+      onMfaRequired: mfaFlow.mfaRequired,
+    });
+    mfaFlow.setHandlers({
+      loadProfile: loadMe,
+      setStatus,
+      expire,
+      onRecovered: () =>
+        inform(i18n.t("studio.mfa.recoveredTitle"), i18n.t("studio.mfa.recoveredBody")),
+      warn: (code, status) => console.warn("Falló la verificación en dos pasos", code, status),
     });
   }, [expire, loadMe]);
 
@@ -144,9 +201,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     let active = true;
     auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!active) return;
-        if (data.session) void loadMe();
+        if (hasSessionToLoad({ session: data.session, error })) void loadMe();
         else setStatus("signedOut");
       })
       .catch((cause) => {
@@ -155,6 +212,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       });
     const { data } = auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
+        mfaFlow.reset();
         setMe(null);
         setStatus("signedOut");
       }
@@ -167,8 +225,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (email: string, password: string) => {
-      const { error } = await getSupabase().auth.signInWithPassword({ email, password });
+      // Si se acaba de volver desde el código, ese cierre termina primero:
+      // llegando después borraría la sesión nueva.
+      await withinTimeout(mfaFlow.idle(), LEAVE_WAIT_MS, undefined);
+      const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
+      mfaFlow.begin(data.user?.factors);
       setExpired(false);
       setStatus("loading");
       await loadMe();
@@ -177,6 +239,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    mfaFlow.reset();
     // Primero el token de push: después ya no hay sesión para borrarlo.
     await unregisterPushDevice();
     // `local`: cierra solo este teléfono, no la sesión de la web.
@@ -235,7 +298,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [status, loadMe]);
 
   const value = useMemo<StudioState>(
-    () => ({ status, me, blocked, loadError, expired, generation, signIn, signOut, reload }),
+    () => ({
+      status,
+      me,
+      blocked,
+      loadError,
+      expired,
+      generation,
+      signIn,
+      verifyMfa: mfaFlow.verify,
+      recoverWithCode: mfaFlow.recover,
+      cancelMfa: mfaFlow.cancel,
+      signOut,
+      reload,
+    }),
     [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
   );
 

@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
+import { MfaChallenge } from "@/components/studio/mfa/challenge";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
 import { canLinkToBilling } from "@/lib/studio/plan";
@@ -19,11 +20,17 @@ const RELOCK_AFTER_MS = 60_000;
 
 /**
  * Bloqueo con Face ID / huella, si el fotógrafo lo activó en Ajustes. Se
- * pide al abrir y al volver tras un minuto fuera.
+ * pide al abrir y al volver tras un minuto fuera, pero solo con el estudio a
+ * la vista (`ready`): en el paso del código, quien vuelve de su app de
+ * autenticación no se encuentra el aviso del sistema encima del campo. El
+ * bloqueo queda puesto y se pide al entrar.
  */
-function useBiometricLock() {
+function useBiometricLock(ready: boolean) {
   const [locked, setLocked] = useState<boolean | null>(null);
   const backgroundAt = useRef<number | null>(null);
+  // Sube en cada vuelta tras un minuto fuera: se pide de nuevo aunque el
+  // bloqueo siguiera puesto.
+  const [returns, setReturns] = useState(0);
 
   const unlock = useCallback(async () => {
     try {
@@ -39,7 +46,6 @@ function useBiometricLock() {
       .then((enabled) => {
         if (!active) return;
         setLocked(enabled);
-        if (enabled) void unlock();
       })
       .catch(() => {
         if (active) setLocked(false);
@@ -53,14 +59,23 @@ function useBiometricLock() {
       void biometricsEnabled().then((enabled) => {
         if (!enabled) return;
         setLocked(true);
-        void unlock();
+        setReturns((n) => n + 1);
       });
     });
     return () => {
       active = false;
       subscription.remove();
     };
-  }, [unlock]);
+  }, []);
+
+  // Cada vez que queda bloqueado con el estudio a la vista, o que el estudio
+  // aparece estando bloqueado: primero se pinta la pantalla del bloqueo y
+  // después sale el aviso del sistema.
+  useEffect(() => {
+    if (!ready || !locked) return;
+    const frame = requestAnimationFrame(() => void unlock());
+    return () => cancelAnimationFrame(frame);
+  }, [ready, locked, returns, unlock]);
 
   return { locked, unlock };
 }
@@ -126,8 +141,9 @@ function PlanRequired() {
 
 /**
  * Todo lo que necesita sesión de fotógrafo pasa por aquí: sin sesión, al
- * login; sin estudio o sin correo confirmado, la explicación; sin la app en
- * el plan, la pantalla del plan; y el bloqueo
+ * login; con la contraseña puesta y sin el código de la verificación en dos
+ * pasos, la pantalla del código; sin estudio o sin correo confirmado, la
+ * explicación; sin la app en el plan, la pantalla del plan; y el bloqueo
  * biométrico opcional. La protección de capturas NO aplica: es del modo
  * cliente.
  */
@@ -136,7 +152,7 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 export default function StudioAppLayout() {
   const { t } = useTranslation();
   const { status, blocked, loadError, reload, signOut } = useStudio();
-  const { locked, unlock } = useBiometricLock();
+  const { locked, unlock } = useBiometricLock(status === "ready");
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
 
@@ -148,6 +164,8 @@ export default function StudioAppLayout() {
   let overlay: React.ReactNode = null;
   if (status === "loading" || locked === null) {
     overlay = <LoadingState />;
+  } else if (status === "mfa") {
+    overlay = <MfaChallenge />;
   } else if (status === "blocked" && blocked) {
     overlay = <Blocked reason={blocked} />;
   } else if (status === "plan") {

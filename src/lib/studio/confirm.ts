@@ -36,3 +36,8 @@ export function informThen(title: string, message: string, then: () => void): vo
   }
   Alert.alert(title, message, [{ text: "OK", onPress: then }]);
 }
+
+/** Aviso informativo que se cierra con «OK». */
+export function inform(title: string, message: string): void {
+  informThen(title, message, () => {});
+}

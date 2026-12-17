@@ -207,6 +207,30 @@
       "forgot": "Esqueceu sua senha?",
       "noAccount": "Ainda não tem conta? Crie pela web."
     },
+    "mfa": {
+      "title": "Digite seu código",
+      "hint": "Abra seu app de autenticação e digite o código de 6 dígitos da Nayra.",
+      "codeLabel": "Código de 6 dígitos",
+      "submit": "Verificar",
+      "useRecovery": "Não estou com meu celular",
+      "recoveryTitle": "Use seu código de recuperação",
+      "recoveryHint": "É o que você guardou ao ativar a verificação em duas etapas. Ao usá-lo, nós a desativamos; depois você pode ativá-la de novo pela web.",
+      "recoveryLabel": "Código de recuperação",
+      "recoverySubmit": "Entrar com este código",
+      "useApp": "Usar meu app de autenticação",
+      "recoveredTitle": "Verificação em duas etapas desativada",
+      "recoveredBody": "Você usou seu código de recuperação, então desativamos a verificação em duas etapas. Ative-a de novo pela web para proteger sua conta.",
+      "errors": {
+        "invalid": "Esse código está incorreto ou já expirou. Tente com o que seu app mostra agora.",
+        "clock": "Confira se a hora do seu celular está no automático.",
+        "invalidRecovery": "Esse código de recuperação não está correto.",
+        "recoveryFormat": "Confira o código: são 20 letras e números.",
+        "tooMany": "Muitas tentativas. Espere alguns minutos e tente de novo.",
+        "recoveryLocked": "Muitas tentativas com o código de recuperação. Tente de novo em até 15 minutos.",
+        "unsupported": "Sua conta usa um tipo de verificação que o app ainda não aceita. Entre pela web.",
+        "recoveryUnavailable": "Ainda não dá para usar o código de recuperação no app. Use-o ao entrar pela web e depois entre aqui com sua senha."
+      }
+    },
     "blocked": {
       "noStudioTitle": "Termine de criar seu estúdio",
       "noStudioBody": "Sua conta ainda não tem um estúdio. Conclua a configuração pela web e volte aqui.",

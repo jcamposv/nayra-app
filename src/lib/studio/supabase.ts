@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { createChunkedStorage, type KeyValueBackend } from "@/lib/studio/chunked-storage";
+import { hasSessionToLoad } from "@/lib/studio/errors";
 
 /**
  * Sesión del fotógrafo: la misma cuenta de Supabase que la web. Aquí solo se
@@ -81,12 +82,15 @@ export async function getStudioAccessToken(): Promise<string | null> {
   }
 }
 
-/** Hay sesión guardada (aunque el token pueda necesitar refresco). */
+/**
+ * Hay sesión guardada, aunque el token necesite refresco o no se haya podido
+ * refrescar por la red: sin conexión sigue guardada y el estudio reintenta.
+ */
 export async function hasStudioSession(): Promise<boolean> {
   if (!isStudioConfigured) return false;
   try {
-    const { data } = await getSupabase().auth.getSession();
-    return data.session !== null;
+    const { data, error } = await getSupabase().auth.getSession();
+    return hasSessionToLoad({ session: data.session, error });
   } catch (cause) {
     console.warn("No se pudo leer la sesión del fotógrafo", cause);
     return false;
