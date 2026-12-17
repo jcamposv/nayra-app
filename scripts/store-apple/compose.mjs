@@ -63,7 +63,7 @@ const roundMask = (w, h, r) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/s
 /** El simulador de iPad dibuja el tirador de tamaño de ventana en la esquina inferior derecha: se tapa repitiendo hacia la derecha el píxel de cada fila. */
 async function clearResizeHandle(buf, w, h) {
   const { data, info } = await sharp(buf).raw().toBuffer({ resolveWithObject: true });
-  const ch = info.channels, size = 110;
+  const ch = info.channels, size = 64;
   for (let y = h - size; y < h; y++) {
     const src = (y * w + (w - size - 4)) * ch;
     for (let x = w - size; x < w; x++) for (let c = 0; c < ch; c++) data[(y * w + x) * ch + c] = data[src + c];
