@@ -23,7 +23,10 @@ internal class WindowCover(private val decor: ViewGroup) {
   }
 
   fun remove() {
-    decor.removeView(cover)
+    // Al cerrar un Modal, el marcador se desconecta mientras DecorView
+    // recorre sus hijos. Quitar un hermano aquí deja un hueco en ese
+    // recorrido y Android falla en dispatchDetachedFromWindow.
+    decor.post { decor.removeView(cover) }
     decor.importantForAccessibility = previous
   }
 }

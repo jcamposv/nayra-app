@@ -76,7 +76,10 @@ grandes en Android, y un único blob con todas crecería sin techo.
   2 KB que SecureStore admite en Android). Al cerrar sesión se usa
   `scope: "local"`, que no cierra la sesión de la web.
 - **Biometría:** opcional desde Ajustes (`expo-local-authentication`); se pide
-  al abrir y al volver tras un minuto en segundo plano.
+  al abrir y al volver tras un minuto en segundo plano. En iOS queda una
+  limitación conocida con las hojas nativas de cita y «Nuevo código». Al
+  regresar, la hoja puede verse brevemente (unos 0,3 s en el simulador) antes
+  del bloqueo. Tras desbloquear, hay que volver a abrirla.
 - **Avisos push:** `expo-notifications`. El permiso se pide desde la
   invitación de la lista de galerías o desde Ajustes, nunca al arrancar. El
   token se registra en `POST /devices` (con un `installationId` propio) al
@@ -320,3 +323,16 @@ dispositivo físico:
 - iOS 13+: captura → bloqueada. Conmutador → desenfocado.
 - Aparato sin soporte → la galería no se muestra y lo explica.
 - Galería de 300+ fotos: scroll fluido y las URLs se re-firman solas.
+
+### Regresión del bloqueo del estudio en Android
+
+Con la huella activa y datos de prueba, repetir por separado con un borrador
+en «Editar tipo», con «Eliminar tipo» sin confirmar y con el selector de fecha
+de una cita. Ir a Inicio, esperar 66 s, abrir desde el lanzador y cancelar la
+huella. Sólo debe quedar el bloqueo. Desbloquear y comprobar que la hoja
+responde, conserva el borrador y exige confirmar de nuevo para eliminar.
+Repetir con 10 s fuera y comprobar que se vuelve sin pedir la huella.
+
+Grabar también varios retornos a Galerías tras 66 s y revisar la animación
+fotograma a fotograma. La miniatura de Recientes por sí sola no descarta
+que se vean nombres durante la apertura.

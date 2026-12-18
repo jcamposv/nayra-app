@@ -45,6 +45,7 @@ final class StudioPrivacyView: ExpoView {
     cycle += 1
     awaitingResume = true
     guard armed || cover.superview != nil else { return }
+    dismissStudioConfirmation(in: window.windowScene)
     cover.frame = window.bounds
     window.addSubview(cover)
   }

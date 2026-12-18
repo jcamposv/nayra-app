@@ -3,6 +3,7 @@ package expo.modules.studioprivacy
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewGroup
@@ -28,6 +29,17 @@ class StudioPrivacyModule : Module() {
 class StudioPrivacyView(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), Application.ActivityLifecycleCallbacks {
   var armed = false
+    set(value) {
+      field = value
+      if (!dialog) host?.let { allowLauncherSnapshot(it, !value) }
+    }
+
+  // El lanzador puede reutilizar una instantánea anterior al primer frame
+  // de la cubierta. No cambia los permisos de captura en primer plano.
+  private fun allowLauncherSnapshot(activity: Activity, allowed: Boolean) {
+    if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(allowed)
+  }
+
   private val onResume by EventDispatcher()
   private var host: Activity? = null
   private var dialog = false
@@ -53,11 +65,15 @@ class StudioPrivacyView(context: Context, appContext: AppContext) :
       }
       return
     }
+    allowLauncherSnapshot(activity, !armed)
     activity.application.registerActivityLifecycleCallbacks(this)
   }
 
   override fun onDetachedFromWindow() {
-    if (!dialog) host?.application?.unregisterActivityLifecycleCallbacks(this)
+    if (!dialog) host?.let {
+      it.application.unregisterActivityLifecycleCallbacks(this)
+      allowLauncherSnapshot(it, true)
+    }
     removeCovers()
     attached.remove(this)
     host = null
@@ -77,6 +93,7 @@ class StudioPrivacyView(context: Context, appContext: AppContext) :
     cycle += 1
     backgroundAt = SystemClock.elapsedRealtime()
     if (armed) {
+      dismissStudioConfirmation(activity)
       attached.forEach { if (it.host === activity) it.installCover() }
     }
   }
