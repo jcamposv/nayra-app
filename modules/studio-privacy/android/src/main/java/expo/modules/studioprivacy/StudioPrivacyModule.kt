@@ -58,11 +58,11 @@ class StudioPrivacyView(context: Context, appContext: AppContext) :
   override fun onActivityPaused(activity: Activity) = coverBeforePause(activity)
 
   private fun coverBeforePause(activity: Activity) {
-    if (activity !== owner || (!armed && cover.parent == null) || backgroundAt != null) return
-    val decor = activity.window.decorView as ViewGroup
+    if (activity !== owner || backgroundAt != null) return
     cycle += 1
     backgroundAt = SystemClock.elapsedRealtime()
-    if (cover.parent == null) {
+    if (armed && cover.parent == null) {
+      val decor = activity.window.decorView as ViewGroup
       decor.addView(cover, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
       ))

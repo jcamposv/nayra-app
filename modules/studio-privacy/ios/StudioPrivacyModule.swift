@@ -41,10 +41,10 @@ final class StudioPrivacyView: ExpoView {
   }
 
   @objc private func willDeactivate(_ notification: Notification) {
-    guard let window, notification.object as? UIScene === window.windowScene,
-      armed || cover.superview != nil else { return }
+    guard let window, notification.object as? UIScene === window.windowScene else { return }
     cycle += 1
     awaitingResume = true
+    guard armed || cover.superview != nil else { return }
     cover.frame = window.bounds
     window.addSubview(cover)
   }

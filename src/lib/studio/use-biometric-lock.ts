@@ -6,10 +6,12 @@ import type { StudioResumeEvent } from "@/lib/studio/privacy-view";
 const RELOCK_AFTER_MS = 60_000;
 
 export function useBiometricLock(ready: boolean) {
-  const [state, setState] = useState<{ locked: boolean | null; cycle: number }>({
-    locked: null,
+  const [state, setState] = useState({
+    locked: null as boolean | null,
     cycle: 0,
+    lockCycle: 0,
   });
+  const { locked, cycle, lockCycle } = state;
   const [enabled, setEnabled] = useState(true);
   const prompting = useRef(false);
 
@@ -17,13 +19,15 @@ export function useBiometricLock(ready: boolean) {
     if (prompting.current) return;
     prompting.current = true;
     try {
-      if (await authenticate()) setState((current) => ({ ...current, locked: false }));
+      if (await authenticate()) {
+        setState((current) => current.lockCycle === lockCycle ? { ...current, locked: false } : current);
+      }
     } catch (cause) {
       console.warn("Falló la biometría", cause);
     } finally {
       prompting.current = false;
     }
-  }, []);
+  }, [lockCycle]);
 
   useEffect(() => {
     let active = true;
@@ -35,10 +39,10 @@ export function useBiometricLock(ready: boolean) {
       (enabled) => {
         if (!active) return;
         setEnabled(enabled);
-        setState({ locked: enabled, cycle: 0 });
+        setState((current) => ({ ...current, locked: enabled }));
       },
       () => {
-        if (active) setState({ locked: true, cycle: 0 });
+        if (active) setState((current) => ({ ...current, locked: true }));
       },
     );
     return () => {
@@ -49,18 +53,19 @@ export function useBiometricLock(ready: boolean) {
 
   const onResume = useCallback(({ nativeEvent: { cycle, awayMs } }: StudioResumeEvent) => {
     // El ciclo se confirma en el mismo render que oculta el Stack.
+    const relock = enabled && awayMs >= RELOCK_AFTER_MS;
     setState((current) => ({
       cycle,
-      locked: current.locked || (enabled && awayMs >= RELOCK_AFTER_MS),
+      lockCycle: relock ? cycle : current.lockCycle,
+      locked: relock ? true : current.locked,
     }));
   }, [enabled]);
 
-  const { locked, cycle } = state;
   useEffect(() => {
     if (!ready || !locked) return;
     const frame = requestAnimationFrame(() => void unlock());
     return () => cancelAnimationFrame(frame);
-  }, [ready, locked, cycle, unlock]);
+  }, [ready, locked, unlock]);
 
   return { enabled, locked, cycle, onResume, unlock };
 }
