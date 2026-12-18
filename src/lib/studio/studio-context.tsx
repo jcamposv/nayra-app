@@ -105,6 +105,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState(0);
   // Época de la sesión cuyo perfil se está pidiendo, o `null`.
   const loading = useRef<number | null>(null);
+  const retryProfile = useRef<(() => void) | null>(null);
 
   const loadMe = useCallback(async () => {
     const epoch = mfaFlow.epoch();
@@ -201,7 +202,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     getSupabase().auth.notifyNetworkRestored();
     if (status === "error" && loadError === "errors.offline" &&
         (AppState.currentState === "active" || AppState.currentState === null)) {
-      void loadMe();
+      retryProfile.current?.();
     }
   });
 
@@ -287,14 +288,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }, Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt));
     };
     schedule();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
+    const retryNow = () => {
       attempt = 0;
       void loadMe();
       schedule();
+    };
+    retryProfile.current = retryNow;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") retryNow();
     });
     return () => {
       cancelled = true;
+      retryProfile.current = null;
       clearTimeout(timer);
       subscription.remove();
     };
