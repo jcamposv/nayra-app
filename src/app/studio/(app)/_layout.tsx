@@ -1,5 +1,5 @@
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { Redirect, Stack, usePathname } from "expo-router";
+import { Redirect, Stack } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,7 @@ import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
-import { LockForClient, StudioContentVisible } from "@/components/studio/studio-modal";
+import { StudioContentVisible } from "@/components/studio/studio-modal";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { useBiometricKind } from "@/lib/studio/biometrics";
 import { StudioPrivacyView } from "@/lib/studio/privacy-view";
@@ -88,10 +88,8 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 
 export default function StudioAppLayout() {
   const { t } = useTranslation();
-  const { status, blocked, loadError, reload, signOut } = useStudio();
-  const pathname = usePathname();
-  const ready = status === "ready" && (pathname === "/studio" || pathname.startsWith("/studio/"));
-  const { enabled, locked, cycle, onResume, unlock, lockForClient } = useBiometricLock(ready);
+  const { status, sessionCurrent, blocked, loadError, reload, signOut } = useStudio();
+  const { ready, enabled, locked, cycle, onResume, unlock } = useBiometricLock(status === "ready", sessionCurrent);
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
 
@@ -138,6 +136,7 @@ export default function StudioAppLayout() {
     );
   }
 
+  const visible = ready && !overlay;
   return (
     <View style={styles.root}>
       {/* Con un estado encima, lo de abajo no se ve, no se lee ni se toca.
@@ -146,26 +145,24 @@ export default function StudioAppLayout() {
           accesibilidad (TalkBack leía el estudio con la app bloqueada). Se
           oculta sin desmontar para no perder la ruta pedida. */}
       <View
-        style={[styles.root, overlay ? styles.hidden : null]}
-        importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
-        aria-hidden={overlay ? true : undefined}
-        pointerEvents={overlay ? "none" : "auto"}
+        style={[styles.root, visible ? null : styles.hidden]}
+        importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+        aria-hidden={visible ? undefined : true}
+        pointerEvents={visible ? "auto" : "none"}
       >
-        <LockForClient.Provider value={lockForClient}>
-          <StudioContentVisible.Provider value={!overlay && ready}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.canvas },
-                animation: "slide_from_right",
-              }}
-            >
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
-              <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
-            </Stack>
-          </StudioContentVisible.Provider>
-        </LockForClient.Provider>
+        <StudioContentVisible.Provider value={visible}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.canvas },
+              animation: "slide_from_right",
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
+            <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
+          </Stack>
+        </StudioContentVisible.Provider>
       </View>
       {/* Fondo bajo la barra de estado: al hacer scroll, el contenido pasaba
           por debajo del reloj y los iconos. */}
@@ -174,7 +171,7 @@ export default function StudioAppLayout() {
       <StudioPrivacyView
         style={styles.privacyView}
         pointerEvents="none"
-        armed={ready && !overlay && enabled}
+        armed={visible && enabled}
         acknowledgedCycle={cycle}
         onResume={onResume}
       />

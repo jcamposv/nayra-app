@@ -4,7 +4,6 @@ import { Modal, Platform, type ModalProps } from "react-native";
 import { StudioPrivacyView } from "@/lib/studio/privacy-view";
 
 export const StudioContentVisible = createContext(false);
-export const LockForClient = createContext<() => void>(() => {});
 
 export function StudioModal({ visible, children, ...props }: ModalProps) {
   const allowed = useContext(StudioContentVisible);

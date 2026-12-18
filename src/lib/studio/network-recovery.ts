@@ -4,6 +4,7 @@ import type { NetworkState } from "expo-network";
 export function observeStudioReconnect(
   network: Pick<typeof import("expo-network"), "addNetworkStateListener" | "getNetworkStateAsync">,
   onReconnect: (initial: boolean) => void,
+  onDisconnect: () => void = () => {},
 ): () => void {
   let reachable: boolean | undefined;
   let receivedEvent = false;
@@ -16,6 +17,7 @@ export function observeStudioReconnect(
     if (stopped || next === undefined) return;
     const previous = reachable;
     reachable = next;
+    if (!next && previous !== false) onDisconnect();
     if (next && previous !== true) onReconnect(previous === undefined);
   };
 

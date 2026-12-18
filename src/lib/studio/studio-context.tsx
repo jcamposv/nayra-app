@@ -46,6 +46,7 @@ export type BlockReason = "no_studio" | "email_unverified";
 
 type StudioState = {
   status: StudioStatus;
+  sessionCurrent: () => boolean;
   me: Me | null;
   blocked: BlockReason | null;
   /** Clave de texto del error que impidió cargar el perfil. */
@@ -106,6 +107,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState(0);
   // Época de la sesión cuyo perfil se está pidiendo, o `null`.
   const loading = useRef<number | null>(null);
+  // La primera lectura de red puede adelantarse al fallo del arranque.
+  // Sólo la misma sesión puede consumirla al terminar esa carga.
+  const pendingConnection = useRef<number | null>(null);
   const retryProfile = useRef<(() => void) | null>(null);
 
   const loadMe = useCallback(async () => {
@@ -201,6 +205,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const onReconnect = useEffectEvent((initial: boolean) => {
     const offline = status === "error" && loadError === "errors.offline";
+    if (initial && status === "loading") {
+      pendingConnection.current = mfaFlow.epoch();
+      return;
+    }
+    pendingConnection.current = null;
     if (initial && !offline) return;
     getSupabase().auth.notifyNetworkRestored();
     if (offline &&
@@ -212,7 +221,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isStudioConfigured) return;
     const auth = getSupabase().auth;
-    const stopObserving = observeStudioReconnect(Network, onReconnect);
+    const stopObserving = observeStudioReconnect(Network, onReconnect, () => {
+      pendingConnection.current = null;
+    });
     let active = true;
     auth
       .getSession()
@@ -234,6 +245,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       active = false;
+      pendingConnection.current = null;
       stopObserving();
       data.subscription.unsubscribe();
     };
@@ -276,6 +288,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // pasar por la pantalla de carga: cada vez más espaciado y, además, al
   // volver a la app. Al cargar, `generation` avisa a las pestañas.
   useEffect(() => {
+    if (status === "loading") return;
+    const connectedDuringLoad = pendingConnection.current === mfaFlow.epoch();
+    pendingConnection.current = null;
     if (status !== "error") return;
     let cancelled = false;
     let attempt = 0;
@@ -297,6 +312,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       schedule();
     };
     retryProfile.current = retryNow;
+    if (connectedDuringLoad && loadError === "errors.offline") onReconnect(true);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") retryNow();
     });
@@ -306,7 +322,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [status, loadMe]);
+  }, [status, loadError, loadMe]);
 
   // Al volver a la app (quizá de mejorar el plan en la web), se mira de nuevo.
   useEffect(() => {
@@ -317,9 +333,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove();
   }, [status, loadMe]);
 
+  const epoch = mfaFlow.epoch();
+  const sessionCurrent = useCallback(() => status === "ready" && mfaFlow.epoch() === epoch, [status, epoch]);
   const value = useMemo<StudioState>(
     () => ({
       status,
+      sessionCurrent,
       me,
       blocked,
       loadError,
@@ -332,7 +351,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       signOut,
       reload,
     }),
-    [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
+    [status, sessionCurrent, me, blocked, loadError, expired, generation, signIn, signOut, reload],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
