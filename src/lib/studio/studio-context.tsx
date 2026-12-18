@@ -1,3 +1,4 @@
+import * as Network from "expo-network";
 import { AppState } from "react-native";
 import {
   createContext,
@@ -198,9 +199,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
   }, [expire, loadMe]);
 
-  const onReconnect = useEffectEvent(() => {
+  const onReconnect = useEffectEvent((initial: boolean) => {
+    const offline = status === "error" && loadError === "errors.offline";
+    if (initial && !offline) return;
     getSupabase().auth.notifyNetworkRestored();
-    if (status === "error" && loadError === "errors.offline" &&
+    if (offline &&
         (AppState.currentState === "active" || AppState.currentState === null)) {
       retryProfile.current?.();
     }
@@ -209,7 +212,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isStudioConfigured) return;
     const auth = getSupabase().auth;
-    const stopObserving = observeStudioReconnect(onReconnect);
+    const stopObserving = observeStudioReconnect(Network, onReconnect);
     let active = true;
     auth
       .getSession()

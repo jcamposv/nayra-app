@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
 
 import { MonthGrid } from "@/components/studio/month-grid";
+import { StudioModal } from "@/components/studio/studio-modal";
 import { IconButton } from "@/components/studio/ui";
 import { formatClock, formatMonth } from "@/lib/studio/format";
 import { addMonths, type DateKey } from "@/lib/studio/tz";
@@ -30,7 +31,7 @@ function Sheet({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <StudioModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable
         style={styles.scrim}
         accessibilityRole="button"
@@ -46,7 +47,7 @@ function Sheet({
         </View>
         {children}
       </View>
-    </Modal>
+    </StudioModal>
   );
 }
 

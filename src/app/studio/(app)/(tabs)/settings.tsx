@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { AppState, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import Constants from "expo-constants";
@@ -12,6 +12,7 @@ import {
   type PreferencesPatch,
 } from "@/api/studio";
 import { TimePickerSheet, PickerButton } from "@/components/studio/pickers";
+import { LockForClient } from "@/components/studio/studio-modal";
 import {
   ActionRow,
   InfoRow,
@@ -76,6 +77,7 @@ function usePushStatus() {
 export default function StudioSettingsScreen() {
   const { t } = useTranslation();
   const errorText = useErrorText();
+  const lockForClient = useContext(LockForClient);
   const { me, signOut } = useStudio();
   const prefs = useResource(() => getNotificationPreferences(), "preferences");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -287,6 +289,7 @@ export default function StudioSettingsScreen() {
               label={t("studio.settings.openClient")}
               hint={t("studio.settings.openClientHint")}
               onPress={() => {
+                lockForClient();
                 void setMode("client");
                 router.push("/access");
               }}

@@ -3,17 +3,16 @@ package expo.modules.studioprivacy
 import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.util.Collections
+import java.util.WeakHashMap
 
 class StudioPrivacyModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -30,47 +29,60 @@ class StudioPrivacyView(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), Application.ActivityLifecycleCallbacks {
   var armed = false
   private val onResume by EventDispatcher()
-  private var owner: Activity? = null
+  private var host: Activity? = null
+  private var dialog = false
   private var cycle = 0
   private var backgroundAt: Long? = null
-  private val cover = View(context).apply {
-    setBackgroundColor(Color.WHITE)
-    isClickable = true
-    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    elevation = 10_000f
+  private var cover: WindowCover? = null
+
+  // Los marcadores del Modal comparten el reloj y la confirmación de la
+  // actividad. Sólo la vista principal publica eventos a React.
+  private companion object {
+    val attached = Collections.newSetFromMap(WeakHashMap<StudioPrivacyView, Boolean>())
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    owner = appContext.currentActivity
-    owner?.application?.registerActivityLifecycleCallbacks(this)
+    val activity = appContext.currentActivity ?: return
+    host = activity
+    dialog = rootView !== activity.window.decorView
+    attached.add(this)
+    if (dialog) {
+      if (attached.any { it.host === activity && !it.dialog && it.cover != null }) {
+        installCover()
+      }
+      return
+    }
+    activity.application.registerActivityLifecycleCallbacks(this)
   }
 
   override fun onDetachedFromWindow() {
-    owner?.application?.unregisterActivityLifecycleCallbacks(this)
-    owner = null
+    if (!dialog) host?.application?.unregisterActivityLifecycleCallbacks(this)
+    removeCovers()
+    attached.remove(this)
+    host = null
     backgroundAt = null
-    removeCover()
     super.onDetachedFromWindow()
+  }
+
+  private fun installCover() {
+    if (cover == null) cover = WindowCover(rootView as ViewGroup)
   }
 
   override fun onActivityPrePaused(activity: Activity) = coverBeforePause(activity)
   override fun onActivityPaused(activity: Activity) = coverBeforePause(activity)
 
   private fun coverBeforePause(activity: Activity) {
-    if (activity !== owner || backgroundAt != null) return
+    if (activity !== host || backgroundAt != null) return
     cycle += 1
     backgroundAt = SystemClock.elapsedRealtime()
-    if (armed && cover.parent == null) {
-      val decor = activity.window.decorView as ViewGroup
-      decor.addView(cover, FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-      ))
+    if (armed) {
+      attached.forEach { if (it.host === activity) it.installCover() }
     }
   }
 
   override fun onActivityResumed(activity: Activity) {
-    if (activity !== owner) return
+    if (activity !== host) return
     val started = backgroundAt ?: return
     backgroundAt = null
     onResume(mapOf("cycle" to cycle, "awayMs" to (SystemClock.elapsedRealtime() - started).toDouble()))
@@ -79,12 +91,17 @@ class StudioPrivacyView(context: Context, appContext: AppContext) :
   fun acknowledge(acknowledged: Int) {
     // Remove after Fabric has applied the matching lock-screen transaction.
     postOnAnimation {
-      if (cycle == acknowledged && backgroundAt == null) removeCover()
+      if (!dialog && cycle == acknowledged && backgroundAt == null) removeCovers()
     }
   }
 
-  private fun removeCover() {
-    (cover.parent as? ViewGroup)?.removeView(cover)
+  private fun removeCovers() {
+    attached.forEach { view ->
+      if (view === this || (!dialog && view.host === host)) {
+        view.cover?.remove()
+        view.cover = null
+      }
+    }
   }
 
   override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit

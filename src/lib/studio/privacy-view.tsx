@@ -3,8 +3,12 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
 export type StudioResumeEvent = NativeSyntheticEvent<{ cycle: number; awayMs: number }>;
 
-export const StudioPrivacyView = requireNativeView<ViewProps & {
+type LifecycleProps = {
   armed: boolean;
   acknowledgedCycle: number;
   onResume: (event: StudioResumeEvent) => void;
-}>("StudioPrivacy");
+};
+
+export const StudioPrivacyView = requireNativeView<ViewProps & (
+  LifecycleProps | { armed: false; acknowledgedCycle?: never; onResume?: never }
+)>("StudioPrivacy");

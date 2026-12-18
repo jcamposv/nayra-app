@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
 
-for (const failure of ["offline", "server"] as const) {
-  test(`reconnect clears only the transport cooldown (${failure})`, async ({ mock }) => {
+for (const [failure, late] of [
+  ["offline", false], ["server", false],
+  ["offline", true], ["server", true], ["invalid", true],
+] as const) {
+  test(`reconnect ${late ? "before" : "after"} refresh failure (${failure})`, async ({ mock }) => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     let now = Date.now();
     mock.method(Date, "now", () => now);
     const storageKey = "studio-test";
@@ -30,9 +35,14 @@ for (const failure of ["offline", "server"] as const) {
         fetch: async () => {
           requests += 1;
           if (requests === 1) {
+            started.resolve();
+            if (late) await release.promise;
             // Simulate a dropped request that took up the SDK's retry window.
             now += 30_000;
             if (failure === "offline") throw new TypeError("Network request failed");
+            if (failure === "invalid") {
+              return Response.json({ error: "invalid_grant", message: "Invalid refresh token" }, { status: 400 });
+            }
             return new Response("Service unavailable", { status: 503 });
           }
           return Response.json({
@@ -49,21 +59,34 @@ for (const failure of ["offline", "server"] as const) {
     // auth-js logs failed fetches even when it returns the expected retryable error.
     mock.method(console, "error", () => {});
     mock.method(console, "warn", () => {});
-    assert.ok((await auth.getSession()).error);
-
-    assert.ok((await auth.getSession()).error);
-    assert.equal(requests, 1);
-    assert.equal(JSON.parse(storage.get(storageKey) ?? "{}").refresh_token, "old-refresh-token");
-
-    auth.notifyNetworkRestored();
-    const result = await auth.getSession();
-    if (failure === "offline") {
-      assert.equal(result.error, null);
-      assert.equal(result.data.session?.access_token, "new-access-token");
-      assert.equal(requests, 2);
-    } else {
-      assert.equal(result.error?.status, 503);
-      assert.equal(requests, 1);
+    const first = auth.getSession();
+    if (late) {
+      await started.promise;
+      auth.notifyNetworkRestored();
+      release.resolve();
     }
+    const { error } = await first;
+    assert.equal(error?.status, failure === "offline" ? 0 : failure === "server" ? 503 : 400);
+    if (!late) {
+      assert.ok((await auth.getSession()).error);
+      assert.equal(requests, 1);
+      assert.equal(JSON.parse(storage.get(storageKey) ?? "{}").refresh_token, "old-refresh-token");
+    }
+    if (!late || failure === "invalid") auth.notifyNetworkRestored();
+
+    const results = await Promise.all([auth.getSession(), auth.getSession()]);
+    for (const result of results) {
+      if (failure === "offline") {
+        assert.equal(result.error, null);
+        assert.equal(result.data.session?.access_token, "new-access-token");
+      } else if (failure === "server") {
+        assert.equal(result.error?.status, 503);
+        assert.equal(result.data.session, null);
+      } else {
+        assert.equal(storage.has(storageKey), false);
+        assert.equal(result.data.session, null);
+      }
+    }
+    assert.equal(requests, failure === "offline" ? 2 : 1);
   });
 }

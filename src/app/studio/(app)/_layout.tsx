@@ -8,6 +8,7 @@ import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
+import { LockForClient, StudioContentVisible } from "@/components/studio/studio-modal";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { useBiometricKind } from "@/lib/studio/biometrics";
 import { StudioPrivacyView } from "@/lib/studio/privacy-view";
@@ -90,7 +91,7 @@ export default function StudioAppLayout() {
   const { status, blocked, loadError, reload, signOut } = useStudio();
   const pathname = usePathname();
   const ready = status === "ready" && (pathname === "/studio" || pathname.startsWith("/studio/"));
-  const { enabled, locked, cycle, onResume, unlock } = useBiometricLock(ready);
+  const { enabled, locked, cycle, onResume, unlock, lockForClient } = useBiometricLock(ready);
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
 
@@ -150,17 +151,21 @@ export default function StudioAppLayout() {
         aria-hidden={overlay ? true : undefined}
         pointerEvents={overlay ? "none" : "auto"}
       >
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.canvas },
-            animation: "slide_from_right",
-          }}
-        >
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
-          <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
-        </Stack>
+        <LockForClient.Provider value={lockForClient}>
+          <StudioContentVisible.Provider value={!overlay && ready}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.canvas },
+                animation: "slide_from_right",
+              }}
+            >
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
+              <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
+            </Stack>
+          </StudioContentVisible.Provider>
+        </LockForClient.Provider>
       </View>
       {/* Fondo bajo la barra de estado: al hacer scroll, el contenido pasaba
           por debajo del reloj y los iconos. */}

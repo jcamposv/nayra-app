@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { authenticate, biometricsEnabled, subscribeToBiometricPreference } from "@/lib/studio/biometrics";
+import { finishAuthentication, lockStudio, resumeStudio } from "@/lib/studio/lock-state";
 import type { StudioResumeEvent } from "@/lib/studio/privacy-view";
-
-const RELOCK_AFTER_MS = 60_000;
 
 export function useBiometricLock(ready: boolean) {
   const [state, setState] = useState({
@@ -19,9 +18,8 @@ export function useBiometricLock(ready: boolean) {
     if (prompting.current) return;
     prompting.current = true;
     try {
-      if (await authenticate()) {
-        setState((current) => current.lockCycle === lockCycle ? { ...current, locked: false } : current);
-      }
+      const success = await authenticate();
+      setState((current) => finishAuthentication(current, lockCycle, success));
     } catch (cause) {
       console.warn("Falló la biometría", cause);
     } finally {
@@ -53,19 +51,27 @@ export function useBiometricLock(ready: boolean) {
 
   const onResume = useCallback(({ nativeEvent: { cycle, awayMs } }: StudioResumeEvent) => {
     // El ciclo se confirma en el mismo render que oculta el Stack.
-    const relock = enabled && awayMs >= RELOCK_AFTER_MS;
-    setState((current) => ({
-      cycle,
-      lockCycle: relock ? cycle : current.lockCycle,
-      locked: relock ? true : current.locked,
-    }));
+    setState((current) => resumeStudio(current, enabled, cycle, awayMs));
+  }, [enabled]);
+
+  // La vista nativa puede separarse bajo /access y perder el reloj.
+  // Bloquear antes del push y esperar al regreso para pedir biometría.
+  const leaving = useRef(false);
+  const lockForClient = useCallback(() => {
+    if (!enabled) return;
+    leaving.current = true;
+    setState(lockStudio);
   }, [enabled]);
 
   useEffect(() => {
-    if (!ready || !locked) return;
+    if (!ready) {
+      leaving.current = false;
+      return;
+    }
+    if (leaving.current || !locked) return;
     const frame = requestAnimationFrame(() => void unlock());
     return () => cancelAnimationFrame(frame);
   }, [ready, locked, unlock]);
 
-  return { enabled, locked, cycle, onResume, unlock };
+  return { enabled, locked, cycle, onResume, unlock, lockForClient };
 }
