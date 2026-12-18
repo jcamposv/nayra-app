@@ -44,3 +44,46 @@ for (const failure of ["offline", "server", "invalid", "disconnect"] as const) {
     }
   });
 }
+
+test("reconnection with a loaded profile retries only the offline page once", async (context) => {
+  const { client, storage, storageKey } = refreshClient(context, "offline", false);
+  storage.set(storageKey, JSON.stringify({
+    ...JSON.parse(storage.get(storageKey)!),
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+  }));
+  device.client = client;
+  const profile = context.mock.method(globalThis, "fetch", async () =>
+    Response.json({ modules: { app: true }, user: { id: "photographer" } }));
+  const { useRetryOnRecovery } = await import("./use-resource.ts");
+  const { StudioApiError } = await import("../../api/studio.ts");
+  const offline = new StudioApiError("offline", 0);
+  const wrongPage = context.mock.fn();
+  const refresh = context.mock.fn();
+  const more = context.mock.fn();
+  function Lists() {
+    useRetryOnRecovery(null, wrongPage);
+    useRetryOnRecovery(new StudioApiError("server_error", 503), wrongPage);
+    useRetryOnRecovery(offline, refresh);
+    useRetryOnRecovery(null, wrongPage, offline, more);
+    return null;
+  }
+  function Studio() {
+    return useStudio().status === "ready" ? createElement(Lists) : null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(Studio)));
+  });
+  try {
+    await act(async () => device.network({ isConnected: false }));
+    await act(async () => device.network({ isConnected: true }));
+    await act(async () => device.network({ isConnected: true }));
+    assert.equal(profile.mock.callCount(), 1);
+    assert.equal(wrongPage.mock.callCount(), 0);
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.equal(more.mock.callCount(), 1);
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});

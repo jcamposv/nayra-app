@@ -53,11 +53,8 @@ type StudioState = {
   loadError: string | null;
   /** La sesión venció (refresh token inválido): el login lo explica. */
   expired: boolean;
-  /**
-   * Sube cada vez que el perfil carga bien. Las pantallas que quedaron en
-   * error (p. ej. sin red al abrir) lo miran para volver a cargar solas.
-   */
-  generation: number;
+  /** Último evento que permite reintentar las lecturas fallidas. */
+  recovery: { source: "network" | "profile" } | null;
   signIn: (email: string, password: string) => Promise<void>;
   /** Segundo paso: el código de 6 dígitos. Lanza `MfaError`. */
   verifyMfa: (code: string) => Promise<void>;
@@ -104,7 +101,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [blocked, setBlocked] = useState<BlockReason | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
-  const [generation, setGeneration] = useState(0);
+  const [recovery, setRecovery] = useState<StudioState["recovery"]>(null);
   // Época de la sesión cuyo perfil se está pidiendo, o `null`.
   const loading = useRef<number | null>(null);
   // La primera lectura de red puede adelantarse al fallo del arranque.
@@ -125,7 +122,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setMe(profile);
       setBlocked(null);
       setLoadError(null);
-      // Sin la app en el plan, solo `/me` responde: ni push ni `generation`
+      // Sin la app en el plan, solo `/me` responde: ni push ni `recovery`
       // (las pantallas recargan cuando el plan vuelve a incluir la app).
       if (!appIncluded(profile)) {
         setStatus("plan");
@@ -133,7 +130,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return;
       }
       setStatus("ready");
-      setGeneration((n) => n + 1);
+      setRecovery({ source: "profile" });
       void setMode("studio");
       // Cada arranque refresca el teléfono en el servidor (idioma, versión,
       // last_seen). Si falla, la app sigue: solo se pierden avisos.
@@ -212,6 +209,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     pendingConnection.current = null;
     if (initial && !offline) return;
     getSupabase().auth.notifyNetworkRestored();
+    if (status === "ready") setRecovery({ source: "network" });
     if (offline &&
         (AppState.currentState === "active" || AppState.currentState === null)) {
       retryProfile.current?.();
@@ -286,7 +284,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // Sin red (o con el servidor caído) el perfil se reintenta solo, sin
   // pasar por la pantalla de carga: cada vez más espaciado y, además, al
-  // volver a la app. Al cargar, `generation` avisa a las pestañas.
+  // volver a la app. Al cargar, `recovery` avisa a las pestañas.
   useEffect(() => {
     if (status === "loading") return;
     const connectedDuringLoad = pendingConnection.current === mfaFlow.epoch();
@@ -343,7 +341,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       blocked,
       loadError,
       expired,
-      generation,
+      recovery,
       signIn,
       verifyMfa: mfaFlow.verify,
       recoverWithCode: mfaFlow.recover,
@@ -351,7 +349,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       signOut,
       reload,
     }),
-    [status, sessionCurrent, me, blocked, loadError, expired, generation, signIn, signOut, reload],
+    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, signOut, reload],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
