@@ -15,16 +15,13 @@ public class StudioPrivacyModule: Module {
 final class StudioPrivacyView: ExpoView {
   let onResume = EventDispatcher()
   var armed = false
-  private let cover = UIView()
+  private var cover: UIWindow?
   private var cycle = 0
   private var backgroundAt: ContinuousClock.Instant?
   private var awaitingResume = false
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
-    cover.backgroundColor = .white
-    cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    cover.accessibilityViewIsModal = true
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(willDeactivate), name: UIScene.willDeactivateNotification, object: nil)
     center.addObserver(self, selector: #selector(didEnterBackground), name: UIScene.didEnterBackgroundNotification, object: nil)
@@ -34,7 +31,7 @@ final class StudioPrivacyView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if window == nil {
-      cover.removeFromSuperview()
+      removeCover()
       awaitingResume = false
       backgroundAt = nil
     }
@@ -44,10 +41,18 @@ final class StudioPrivacyView: ExpoView {
     guard let window, notification.object as? UIScene === window.windowScene else { return }
     cycle += 1
     awaitingResume = true
-    guard armed || cover.superview != nil else { return }
-    dismissStudioConfirmation(in: window.windowScene)
-    cover.frame = window.bounds
-    window.addSubview(cover)
+    guard let scene = window.windowScene, armed || cover != nil else { return }
+    dismissStudioConfirmation(in: scene)
+    guard cover == nil else { return }
+    // Una subvista de la ventana del navegador puede quedar bajo una hoja
+    // de UIKit. Esta ventana cubre toda la escena sin robar el foco.
+    let shield = UIWindow(windowScene: scene)
+    shield.windowLevel = .alert + 2
+    shield.rootViewController = UIViewController()
+    shield.backgroundColor = .white
+    shield.accessibilityViewIsModal = true
+    shield.isHidden = false
+    cover = shield
   }
 
   @objc private func didEnterBackground(_ notification: Notification) {
@@ -68,11 +73,39 @@ final class StudioPrivacyView: ExpoView {
   }
 
   func acknowledge(_ acknowledged: Int) {
-    // Let the Fabric transaction install the lock screen before removing the cover.
+    // Fabric aplica armed y el bloqueo en la misma transacción.
     DispatchQueue.main.async { [weak self] in
-      guard let self, self.cycle == acknowledged, !self.awaitingResume else { return }
-      self.cover.removeFromSuperview()
+      self?.finishResume(acknowledged)
     }
+  }
+
+  private func finishResume(_ acknowledged: Int) {
+    guard cycle == acknowledged, !awaitingResume, cover != nil else { return }
+    guard !armed, let root = window?.rootViewController else {
+      removeCover()
+      return
+    }
+
+    // Al bloquear, el Stack ya está oculto, pero UIKit puede seguir
+    // animando la hoja (incluso un gesto de cierre que luego se cancela).
+    let sheet = root.presentedViewController
+    if let transition = sheet?.transitionCoordinator ?? root.transitionCoordinator,
+      transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
+        self?.acknowledge(acknowledged)
+      }) { return }
+    guard sheet != nil else {
+      removeCover()
+      return
+    }
+    root.dismiss(animated: false) { [weak self] in
+      self?.acknowledge(acknowledged)
+    }
+  }
+
+  private func removeCover() {
+    cover?.isHidden = true
+    cover?.windowScene = nil
+    cover = nil
   }
 
   deinit {
