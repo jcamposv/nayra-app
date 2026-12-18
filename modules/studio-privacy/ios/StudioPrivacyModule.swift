@@ -76,6 +76,5 @@ final class StudioPrivacyView: ExpoView {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
-    cover.removeFromSuperview()
   }
 }

@@ -168,6 +168,7 @@ export default function StudioAppLayout() {
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
       <StudioPrivacyView
         style={styles.privacyView}
+        pointerEvents="none"
         armed={ready && !overlay && enabled}
         acknowledgedCycle={cycle}
         onResume={onResume}
