@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import i18n from "@/lib/i18n";
 import { setMode } from "@/lib/mode";
 import { inform } from "@/lib/studio/confirm";
 import { createMfaFlow } from "@/lib/studio/mfa-flow";
+import { observeStudioReconnect } from "@/lib/studio/network-recovery";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
 import { hasSessionToLoad } from "@/lib/studio/errors";
@@ -195,9 +197,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
   }, [expire, loadMe]);
 
+  const onReconnect = useEffectEvent(() => {
+    getSupabase().auth.notifyNetworkRestored();
+    if (status === "error" && loadError === "errors.offline" &&
+        (AppState.currentState === "active" || AppState.currentState === null)) {
+      void loadMe();
+    }
+  });
+
   useEffect(() => {
     if (!isStudioConfigured) return;
     const auth = getSupabase().auth;
+    const stopObserving = observeStudioReconnect(onReconnect);
     let active = true;
     auth
       .getSession()
@@ -219,6 +230,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       active = false;
+      stopObserving();
       data.subscription.unsubscribe();
     };
   }, [loadMe]);

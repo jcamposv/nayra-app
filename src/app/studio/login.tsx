@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { TextInput } from "react-native";
+import { Platform, type TextInput } from "react-native";
 import { Redirect, router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useTranslation } from "react-i18next";
@@ -56,11 +56,22 @@ export default function StudioLoginScreen() {
 
   const openWeb = (path: string) => void WebBrowser.openBrowserAsync(`${API_BASE}${path}`);
 
+  const android = Platform.OS === "android";
+  const submit = (
+    <Button
+      label={pending ? t("studio.login.signingIn") : t("studio.login.submit")}
+      onPress={() => void onSubmit()}
+      disabled={!ready || !isStudioConfigured}
+      loading={pending}
+    />
+  );
+
   return (
     <AuthScreen
       title={t("studio.login.title")}
       hint={t("studio.login.hint")}
       top={<Logo size={56} layout="stack" />}
+      androidFooter={android ? submit : null}
       onBack={() => {
         void setMode("client");
         if (router.canGoBack()) router.back();
@@ -100,12 +111,7 @@ export default function StudioLoginScreen() {
         onSubmitEditing={() => void onSubmit()}
         error={error}
       />
-      <Button
-        label={pending ? t("studio.login.signingIn") : t("studio.login.submit")}
-        onPress={() => void onSubmit()}
-        disabled={!ready || !isStudioConfigured}
-        loading={pending}
-      />
+      {android ? null : submit}
       <AuthLink
         role="link"
         label={t("studio.login.forgot")}

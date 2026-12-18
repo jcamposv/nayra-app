@@ -1,0 +1,31 @@
+import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from "expo-network";
+
+/** Una notificación por reconexión, sin consultas periódicas a la red. */
+export function observeStudioReconnect(onReconnect: () => void): () => void {
+  let reachable: boolean | undefined;
+  let receivedEvent = false;
+  let stopped = false;
+
+  const update = ({ isConnected, isInternetReachable }: NetworkState) => {
+    const next = isConnected === false || isInternetReachable === false
+      ? false
+      : isInternetReachable ?? isConnected;
+    if (next === undefined) return;
+    const restored = reachable === false && next;
+    reachable = next;
+    if (restored) onReconnect();
+  };
+
+  const subscription = addNetworkStateListener((state) => {
+    receivedEvent = true;
+    update(state);
+  });
+  void getNetworkStateAsync().then(
+    (state) => { if (!receivedEvent && !stopped) update(state); },
+    () => { /* El listener todavía puede recibir cambios. */ },
+  );
+  return () => {
+    stopped = true;
+    subscription.remove();
+  };
+}

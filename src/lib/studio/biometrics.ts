@@ -8,6 +8,12 @@ import i18n from "@/lib/i18n";
 /** Bloqueo opcional del modo fotógrafo con Face ID / huella. */
 
 const KEY = "nayra.studio.biometric";
+const preferenceListeners = new Set<(enabled: boolean) => void>();
+
+export function subscribeToBiometricPreference(listener: (enabled: boolean) => void) {
+  preferenceListeners.add(listener);
+  return () => { preferenceListeners.delete(listener); };
+}
 
 export async function biometricsAvailable(): Promise<boolean> {
   if (Platform.OS === "web") return false;
@@ -26,6 +32,7 @@ export async function biometricsEnabled(): Promise<boolean> {
 export async function setBiometricsEnabled(enabled: boolean): Promise<void> {
   if (enabled) await SecureStore.setItemAsync(KEY, "1");
   else await SecureStore.deleteItemAsync(KEY);
+  for (const listener of preferenceListeners) listener(enabled);
 }
 
 export async function authenticate(): Promise<boolean> {

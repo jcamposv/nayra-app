@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, StyleSheet, Text, View } from "react-native";
-import { Redirect, Stack } from "expo-router";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { Redirect, Stack, usePathname } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import { useTranslation } from "react-i18next";
@@ -10,75 +9,12 @@ import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
 import { LoadingState, MessageState } from "@/components/studio/ui";
-import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
+import { useBiometricKind } from "@/lib/studio/biometrics";
+import { StudioPrivacyView } from "@/lib/studio/privacy-view";
+import { useBiometricLock } from "@/lib/studio/use-biometric-lock";
 import { canLinkToBilling } from "@/lib/studio/plan";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
-
-/** Tras este tiempo en segundo plano, se vuelve a pedir la biometría. */
-const RELOCK_AFTER_MS = 60_000;
-
-/**
- * Bloqueo con Face ID / huella, si el fotógrafo lo activó en Ajustes. Se
- * pide al abrir y al volver tras un minuto fuera, pero solo con el estudio a
- * la vista (`ready`): en el paso del código, quien vuelve de su app de
- * autenticación no se encuentra el aviso del sistema encima del campo. El
- * bloqueo queda puesto y se pide al entrar.
- */
-function useBiometricLock(ready: boolean) {
-  const [locked, setLocked] = useState<boolean | null>(null);
-  const backgroundAt = useRef<number | null>(null);
-  // Sube en cada vuelta tras un minuto fuera: se pide de nuevo aunque el
-  // bloqueo siguiera puesto.
-  const [returns, setReturns] = useState(0);
-
-  const unlock = useCallback(async () => {
-    try {
-      if (await authenticate()) setLocked(false);
-    } catch (cause) {
-      console.warn("Falló la biometría", cause);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    biometricsEnabled()
-      .then((enabled) => {
-        if (!active) return;
-        setLocked(enabled);
-      })
-      .catch(() => {
-        if (active) setLocked(false);
-      });
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") backgroundAt.current = Date.now();
-      if (state !== "active" || backgroundAt.current === null) return;
-      const away = Date.now() - backgroundAt.current;
-      backgroundAt.current = null;
-      if (away < RELOCK_AFTER_MS) return;
-      void biometricsEnabled().then((enabled) => {
-        if (!enabled) return;
-        setLocked(true);
-        setReturns((n) => n + 1);
-      });
-    });
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-
-  // Cada vez que queda bloqueado con el estudio a la vista, o que el estudio
-  // aparece estando bloqueado: primero se pinta la pantalla del bloqueo y
-  // después sale el aviso del sistema.
-  useEffect(() => {
-    if (!ready || !locked) return;
-    const frame = requestAnimationFrame(() => void unlock());
-    return () => cancelAnimationFrame(frame);
-  }, [ready, locked, returns, unlock]);
-
-  return { locked, unlock };
-}
 
 function Blocked({ reason }: { reason: "no_studio" | "email_unverified" }) {
   const { t } = useTranslation();
@@ -152,7 +88,9 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 export default function StudioAppLayout() {
   const { t } = useTranslation();
   const { status, blocked, loadError, reload, signOut } = useStudio();
-  const { locked, unlock } = useBiometricLock(status === "ready");
+  const pathname = usePathname();
+  const ready = status === "ready" && (pathname === "/studio" || pathname.startsWith("/studio/"));
+  const { enabled, locked, cycle, onResume, unlock } = useBiometricLock(ready);
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
 
@@ -228,12 +166,19 @@ export default function StudioAppLayout() {
           por debajo del reloj y los iconos. */}
       <View pointerEvents="none" style={[styles.statusBar, { height: insets.top }]} />
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
+      <StudioPrivacyView
+        style={styles.privacyView}
+        armed={ready && !overlay && enabled}
+        acknowledgedCycle={cycle}
+        onResume={onResume}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
+  privacyView: { position: "absolute", width: 1, height: 1 },
   hidden: { display: "none" },
   statusBar: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: colors.canvas },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.canvas },

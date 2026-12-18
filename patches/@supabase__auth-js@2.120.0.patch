@@ -1,0 +1,191 @@
+diff --git a/dist/main/GoTrueClient.d.ts b/dist/main/GoTrueClient.d.ts
+index bc5ee5d0e55f17179c542fc83f555b378a1e0f08..2e1c544db0b586cf9c1ec9bba9262ae7d3844569 100644
+--- a/dist/main/GoTrueClient.d.ts
++++ b/dist/main/GoTrueClient.d.ts
+@@ -2279,6 +2279,9 @@ export default class GoTrueClient {
+      * Note: this method is async to accommodate for AsyncStorage e.g. in React native.
+      */
+     private _recoverAndRefresh;
++    private reconnectGeneration;
++    /** Discard only a transport failure when the OS reports a restored connection. */
++    notifyNetworkRestored(): void;
+     private _callRefreshToken;
+     private _notifyAllSubscribers;
+     /**
+diff --git a/dist/main/GoTrueClient.js b/dist/main/GoTrueClient.js
+index 1ab9a4f9017f6bf0c792334493a821fee445ce5b..d87456e29de08dfbf4c22486410dad2bf1a1a16c 100644
+--- a/dist/main/GoTrueClient.js
++++ b/dist/main/GoTrueClient.js
+@@ -117,6 +117,7 @@ class GoTrueClient {
+          * promise, serial callers within the cooldown share the failure result.
+          */
+         this.lastRefreshFailure = null;
++        this.reconnectGeneration = 0;
+         /**
+          * Monotonic counter incremented at the top of `_removeSession`, before any
+          * `await`. The commit guard inside `_callRefreshToken` captures this value
+@@ -4251,6 +4252,14 @@ class GoTrueClient {
+             this._debug(debugName, 'end');
+         }
+     }
++    /** Discard only a transport failure when the OS reports a restored connection. */
++    notifyNetworkRestored() {
++        this.reconnectGeneration += 1;
++        const error = this.lastRefreshFailure?.result.error;
++        if ((0, errors_1.isAuthRetryableFetchError)(error) && error.status === 0) {
++            this.lastRefreshFailure = null;
++        }
++    }
+     async _callRefreshToken(refreshToken) {
+         var _a, _b;
+         if (!refreshToken) {
+@@ -4280,6 +4289,7 @@ class GoTrueClient {
+         // Refresh tokens are long-lived bearer credentials; do NOT include any
+         // fragment of the token in the debug tag, even when `debug: true` is
+         // enabled (logs may be forwarded to third-party services).
++        const reconnectGeneration = this.reconnectGeneration;
+         const debugName = `#_callRefreshToken()`;
+         this._debug(debugName, 'begin');
+         try {
+@@ -4384,11 +4394,15 @@ class GoTrueClient {
+                 // receive it synchronously instead of firing another `/token`
+                 // call. Set after the optional `_removeSession` above (which
+                 // clears the cache as part of teardown) so the cache survives.
+-                this.lastRefreshFailure = {
+-                    refreshToken,
+-                    result,
+-                    expiresAt: Date.now() + constants_1.REFRESH_FAILURE_COOLDOWN_MS,
+-                };
++                if (!(0, errors_1.isAuthRetryableFetchError)(error) ||
++                    error.status !== 0 ||
++                    reconnectGeneration === this.reconnectGeneration) {
++                    this.lastRefreshFailure = {
++                        refreshToken,
++                        result,
++                        expiresAt: Date.now() + constants_1.REFRESH_FAILURE_COOLDOWN_MS,
++                    };
++                }
+                 (_a = this.refreshingDeferred) === null || _a === void 0 ? void 0 : _a.resolve(result);
+                 return result;
+             }
+diff --git a/dist/module/GoTrueClient.d.ts b/dist/module/GoTrueClient.d.ts
+index bc5ee5d0e55f17179c542fc83f555b378a1e0f08..2e1c544db0b586cf9c1ec9bba9262ae7d3844569 100644
+--- a/dist/module/GoTrueClient.d.ts
++++ b/dist/module/GoTrueClient.d.ts
+@@ -2279,6 +2279,9 @@ export default class GoTrueClient {
+      * Note: this method is async to accommodate for AsyncStorage e.g. in React native.
+      */
+     private _recoverAndRefresh;
++    private reconnectGeneration;
++    /** Discard only a transport failure when the OS reports a restored connection. */
++    notifyNetworkRestored(): void;
+     private _callRefreshToken;
+     private _notifyAllSubscribers;
+     /**
+diff --git a/dist/module/GoTrueClient.js b/dist/module/GoTrueClient.js
+index 36dbe32017f74e0f2a48552ab1826683fc859bcf..2aed757a9c971c3722c9c373f1df700d92d212f5 100644
+--- a/dist/module/GoTrueClient.js
++++ b/dist/module/GoTrueClient.js
+@@ -114,6 +114,7 @@ class GoTrueClient {
+          * promise, serial callers within the cooldown share the failure result.
+          */
+         this.lastRefreshFailure = null;
++        this.reconnectGeneration = 0;
+         /**
+          * Monotonic counter incremented at the top of `_removeSession`, before any
+          * `await`. The commit guard inside `_callRefreshToken` captures this value
+@@ -4248,6 +4249,14 @@ class GoTrueClient {
+             this._debug(debugName, 'end');
+         }
+     }
++    /** Discard only a transport failure when the OS reports a restored connection. */
++    notifyNetworkRestored() {
++        this.reconnectGeneration += 1;
++        const error = this.lastRefreshFailure?.result.error;
++        if (isAuthRetryableFetchError(error) && error.status === 0) {
++            this.lastRefreshFailure = null;
++        }
++    }
+     async _callRefreshToken(refreshToken) {
+         var _a, _b;
+         if (!refreshToken) {
+@@ -4277,6 +4286,7 @@ class GoTrueClient {
+         // Refresh tokens are long-lived bearer credentials; do NOT include any
+         // fragment of the token in the debug tag, even when `debug: true` is
+         // enabled (logs may be forwarded to third-party services).
++        const reconnectGeneration = this.reconnectGeneration;
+         const debugName = `#_callRefreshToken()`;
+         this._debug(debugName, 'begin');
+         try {
+@@ -4381,11 +4391,15 @@ class GoTrueClient {
+                 // receive it synchronously instead of firing another `/token`
+                 // call. Set after the optional `_removeSession` above (which
+                 // clears the cache as part of teardown) so the cache survives.
+-                this.lastRefreshFailure = {
+-                    refreshToken,
+-                    result,
+-                    expiresAt: Date.now() + REFRESH_FAILURE_COOLDOWN_MS,
+-                };
++                if (!isAuthRetryableFetchError(error) ||
++                    error.status !== 0 ||
++                    reconnectGeneration === this.reconnectGeneration) {
++                    this.lastRefreshFailure = {
++                        refreshToken,
++                        result,
++                        expiresAt: Date.now() + REFRESH_FAILURE_COOLDOWN_MS,
++                    };
++                }
+                 (_a = this.refreshingDeferred) === null || _a === void 0 ? void 0 : _a.resolve(result);
+                 return result;
+             }
+diff --git a/src/GoTrueClient.ts b/src/GoTrueClient.ts
+index 5d83891785f4e37190248ddd6bee843a4e536398..ef4b988b682ce624ab1c0aaf65c4daed4a419a51 100644
+--- a/src/GoTrueClient.ts
++++ b/src/GoTrueClient.ts
+@@ -5047,6 +5047,17 @@ export default class GoTrueClient {
+     }
+   }
+ 
++  private reconnectGeneration = 0
++
++  /** Discard only a transport failure when the OS reports a restored connection. */
++  notifyNetworkRestored(): void {
++    this.reconnectGeneration += 1
++    const error = this.lastRefreshFailure?.result.error
++    if (isAuthRetryableFetchError(error) && error.status === 0) {
++      this.lastRefreshFailure = null
++    }
++  }
++
+   private async _callRefreshToken(refreshToken: string): Promise<CallRefreshTokenResult> {
+     if (!refreshToken) {
+       throw new AuthSessionMissingError()
+@@ -5080,6 +5091,7 @@ export default class GoTrueClient {
+     // Refresh tokens are long-lived bearer credentials; do NOT include any
+     // fragment of the token in the debug tag, even when `debug: true` is
+     // enabled (logs may be forwarded to third-party services).
++    const reconnectGeneration = this.reconnectGeneration
+     const debugName = `#_callRefreshToken()`
+ 
+     this._debug(debugName, 'begin')
+@@ -5212,10 +5224,16 @@ export default class GoTrueClient {
+         // receive it synchronously instead of firing another `/token`
+         // call. Set after the optional `_removeSession` above (which
+         // clears the cache as part of teardown) so the cache survives.
+-        this.lastRefreshFailure = {
+-          refreshToken,
+-          result,
+-          expiresAt: Date.now() + REFRESH_FAILURE_COOLDOWN_MS,
++        if (
++          !isAuthRetryableFetchError(error) ||
++          error.status !== 0 ||
++          reconnectGeneration === this.reconnectGeneration
++        ) {
++          this.lastRefreshFailure = {
++            refreshToken,
++            result,
++            expiresAt: Date.now() + REFRESH_FAILURE_COOLDOWN_MS,
++          }
+         }
+ 
+         this.refreshingDeferred?.resolve(result)
