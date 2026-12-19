@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft } from "lucide-react-native";
+import { KeyboardAwareScrollView, KeyboardProvider, KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
@@ -26,6 +27,7 @@ export function AuthScreen({
   onBack,
   backDisabled = false,
   top,
+  androidFooter,
   children,
 }: {
   title: string;
@@ -35,11 +37,37 @@ export function AuthScreen({
   backDisabled?: boolean;
   /** Encima del titular (el logo). */
   top?: ReactNode;
+  androidFooter?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const { contentWidth, isTablet } = useLayout();
   const insets = useSafeAreaInsets();
+
+  const [footerHeight, setFooterHeight] = useState(0);
+  const android = Platform.OS === "android";
+  const AuthScrollView = android ? KeyboardAwareScrollView : ScrollView;
+  const form = (
+    <AuthScrollView
+      style={styles.flex}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: insets.bottom + spacing.md, maxWidth: contentWidth },
+        isTablet && styles.centered,
+      ]}
+      keyboardShouldPersistTaps="handled"
+      {...(android ? { bottomOffset: androidFooter ? footerHeight : spacing.md + 52, scrollsChildToFocus: false } : {})}
+    >
+      {top}
+      <View style={[styles.heading, top ? styles.headingBelow : null]}>
+        <Text style={styles.title} accessibilityRole="header">
+          {title}
+        </Text>
+        <Text style={styles.hint}>{hint}</Text>
+      </View>
+      <View style={styles.form}>{children}</View>
+    </AuthScrollView>
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -58,28 +86,27 @@ export function AuthScreen({
         <ChevronLeft size={24} color={colors.foreground} strokeWidth={1.25} />
       </Pressable>
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: insets.bottom + spacing.md, maxWidth: contentWidth },
-            isTablet && styles.centered,
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          {top}
-          <View style={[styles.heading, top ? styles.headingBelow : null]}>
-            <Text style={styles.title} accessibilityRole="header">
-              {title}
-            </Text>
-            <Text style={styles.hint}>{hint}</Text>
-          </View>
-          <View style={styles.form}>{children}</View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      {android ? (
+        <KeyboardProvider>
+          {form}
+          {androidFooter ? (
+            <KeyboardStickyView
+              offset={{ opened: insets.bottom }}
+              onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
+              style={[
+                styles.footer,
+                { paddingBottom: insets.bottom + spacing.sm, maxWidth: contentWidth },
+              ]}
+            >
+              {androidFooter}
+            </KeyboardStickyView>
+          ) : null}
+        </KeyboardProvider>
+      ) : (
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
+          {form}
+        </KeyboardAvoidingView>
+      )}
     </View>
   );
 }
@@ -125,6 +152,13 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.4 },
   content: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.md, width: "100%" },
   centered: { alignSelf: "center", justifyContent: "center" },
+  footer: {
+    width: "100%",
+    alignSelf: "center",
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    backgroundColor: colors.canvas,
+  },
   heading: { gap: 12 },
   headingBelow: { paddingTop: spacing.xl },
   title: {

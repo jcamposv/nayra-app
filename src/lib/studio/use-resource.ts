@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type SetStateAction } from "react";
+import { AppState } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { StudioApiError } from "@/api/studio";
 import { errorMessageKey } from "@/lib/studio/errors";
+import { StudioRecoveryActive } from "@/lib/studio/studio-route";
 import { useStudio } from "@/lib/studio/studio-context";
 
 type State<T> = { key: string | null; data: T | null; error: Error | null };
@@ -50,14 +52,7 @@ export function useResource<T>(load: () => Promise<T>, key: string) {
     setNonce((n) => n + 1);
   }, []);
 
-  const { generation } = useStudio();
-  const seenGeneration = useRef(generation);
-  const failed = state.key === key && state.error !== null;
-  useEffect(() => {
-    if (seenGeneration.current === generation) return;
-    seenGeneration.current = generation;
-    if (failed) reload();
-  }, [generation, failed, reload]);
+  useRetryOnRecovery(state.key === key ? state.error : null, reload);
 
   /** Recarga sin vaciar la pantalla (tirar para refrescar, volver de editar). */
   const refresh = useCallback(async () => {
@@ -91,6 +86,27 @@ export function useResource<T>(load: () => Promise<T>, key: string) {
     reload,
     refresh,
   };
+}
+
+/** Consumir cada recuperación una sola vez, aunque el reintento vuelva a fallar. */
+export function useRetryOnRecovery(
+  error: unknown,
+  reload: () => void,
+  moreError?: unknown,
+  loadMore?: () => void,
+) {
+  const { recovery, sessionCurrent } = useStudio();
+  const active = useContext(StudioRecoveryActive);
+  const seen = useRef(recovery);
+  useEffect(() => {
+    if (seen.current === recovery || !active || AppState.currentState !== "active" || !sessionCurrent()) return;
+    seen.current = recovery;
+    const retry = (cause: unknown) => cause != null && (
+      recovery?.source === "profile" || (cause instanceof StudioApiError && cause.code === "offline")
+    );
+    if (retry(error)) reload();
+    else if (retry(moreError)) loadMore?.();
+  }, [active, sessionCurrent, recovery, error, moreError, reload, loadMore]);
 }
 
 /** Texto de un error de la API (o genérico). */

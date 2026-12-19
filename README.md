@@ -76,7 +76,10 @@ grandes en Android, y un único blob con todas crecería sin techo.
   2 KB que SecureStore admite en Android). Al cerrar sesión se usa
   `scope: "local"`, que no cierra la sesión de la web.
 - **Biometría:** opcional desde Ajustes (`expo-local-authentication`); se pide
-  al abrir y al volver tras un minuto en segundo plano.
+  al abrir y al volver tras un minuto en segundo plano. En iOS, una ventana
+  opaca cubre la escena. Las citas, «Nuevo código» y los selectores viven
+  dentro del navegador protegido. Tras desbloquear se conserva el borrador.
+  El estudio oculta sus avisos informativos y descarta sus confirmaciones.
 - **Avisos push:** `expo-notifications`. El permiso se pide desde la
   invitación de la lista de galerías o desde Ajustes, nunca al arrancar. El
   token se registra en `POST /devices` (con un `installationId` propio) al
@@ -320,3 +323,27 @@ dispositivo físico:
 - iOS 13+: captura → bloqueada. Conmutador → desenfocado.
 - Aparato sin soporte → la galería no se muestra y lo explica.
 - Galería de 300+ fotos: scroll fluido y las URLs se re-firman solas.
+
+### Regresión del bloqueo del estudio en Android
+
+Con la huella activa y datos de prueba, repetir por separado con un borrador
+en «Editar tipo», con «Eliminar tipo» sin confirmar y con el selector de fecha
+de una cita. Ir a Inicio, esperar 66 s, abrir desde el lanzador y cancelar la
+huella. Sólo debe quedar el bloqueo. Desbloquear y comprobar que la hoja
+responde, conserva el borrador y exige confirmar de nuevo para eliminar.
+Repetir con 10 s fuera y comprobar que se vuelve sin pedir la huella.
+
+Grabar también varios retornos a Galerías tras 66 s y revisar la animación
+fotograma a fotograma. La miniatura de Recientes por sí sola no descarta
+que se vean nombres durante la apertura.
+
+### Regresión del bloqueo del estudio en iOS
+
+Con Face ID habilitado y datos ficticios, abrir una cita desde Agenda y
+repetir con «Nuevo código». Ir a Ajustes de iOS durante 66 s y grabar el
+regreso. Revisar todos los fotogramas, incluso si el aviso biométrico tarda
+en aparecer. Sólo deben verse la cubierta, el bloqueo y el aviso. Cancelar,
+comprobar que no se puede tocar la hoja, reintentar y verificar que vuelve
+el borrador. Repetir con un selector y con un aviso informativo. Comprobar
+también que «Cerrar sesión» funciona tras cancelar la biometría. Repetir
+con 10 s fuera y comprobar que la hoja sigue abierta sin pedir Face ID.

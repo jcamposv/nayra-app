@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/lib/i18n";
 import { ensureFreshInstall } from "@/lib/install-guard";
 import { useNotificationRouting } from "@/lib/studio/notification-routing";
+import { StudioRouteProvider } from "@/lib/studio/studio-route";
 import { StudioProvider } from "@/lib/studio/studio-context";
 import { colors, FONT_SOURCES } from "@/lib/theme";
 
@@ -41,15 +42,17 @@ export default function RootLayout() {
     <SafeAreaProvider>
       {/* Sesión del fotógrafo. El modo cliente no la usa: sigue sin cuenta. */}
       <StudioProvider>
-        <StatusBar style="dark" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.canvas },
-            // Native stack: la navegación la maneja el sistema, no JS.
-            animation: "slide_from_right",
-          }}
-        />
+        <StudioRouteProvider>
+          <StatusBar style="dark" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.canvas },
+              // Native stack: la navegación la maneja el sistema, no JS.
+              animation: "slide_from_right",
+            }}
+          />
+        </StudioRouteProvider>
       </StudioProvider>
     </SafeAreaProvider>
   );

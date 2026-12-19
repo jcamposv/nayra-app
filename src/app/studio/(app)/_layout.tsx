@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { Redirect, Stack } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
@@ -9,76 +8,21 @@ import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
+import { StudioContentVisible } from "@/components/studio/studio-modal";
 import { LoadingState, MessageState } from "@/components/studio/ui";
-import { authenticate, biometricsEnabled, useBiometricKind } from "@/lib/studio/biometrics";
+import { useBiometricKind } from "@/lib/studio/biometrics";
+import { StudioBoundary } from "@/lib/studio/privacy-view";
+import { useBiometricLock } from "@/lib/studio/use-biometric-lock";
 import { canLinkToBilling } from "@/lib/studio/plan";
+import { StudioRecoveryActive } from "@/lib/studio/studio-route";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 
-/** Tras este tiempo en segundo plano, se vuelve a pedir la biometría. */
-const RELOCK_AFTER_MS = 60_000;
-
-/**
- * Bloqueo con Face ID / huella, si el fotógrafo lo activó en Ajustes. Se
- * pide al abrir y al volver tras un minuto fuera, pero solo con el estudio a
- * la vista (`ready`): en el paso del código, quien vuelve de su app de
- * autenticación no se encuentra el aviso del sistema encima del campo. El
- * bloqueo queda puesto y se pide al entrar.
- */
-function useBiometricLock(ready: boolean) {
-  const [locked, setLocked] = useState<boolean | null>(null);
-  const backgroundAt = useRef<number | null>(null);
-  // Sube en cada vuelta tras un minuto fuera: se pide de nuevo aunque el
-  // bloqueo siguiera puesto.
-  const [returns, setReturns] = useState(0);
-
-  const unlock = useCallback(async () => {
-    try {
-      if (await authenticate()) setLocked(false);
-    } catch (cause) {
-      console.warn("Falló la biometría", cause);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    biometricsEnabled()
-      .then((enabled) => {
-        if (!active) return;
-        setLocked(enabled);
-      })
-      .catch(() => {
-        if (active) setLocked(false);
-      });
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") backgroundAt.current = Date.now();
-      if (state !== "active" || backgroundAt.current === null) return;
-      const away = Date.now() - backgroundAt.current;
-      backgroundAt.current = null;
-      if (away < RELOCK_AFTER_MS) return;
-      void biometricsEnabled().then((enabled) => {
-        if (!enabled) return;
-        setLocked(true);
-        setReturns((n) => n + 1);
-      });
-    });
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-
-  // Cada vez que queda bloqueado con el estudio a la vista, o que el estudio
-  // aparece estando bloqueado: primero se pinta la pantalla del bloqueo y
-  // después sale el aviso del sistema.
-  useEffect(() => {
-    if (!ready || !locked) return;
-    const frame = requestAnimationFrame(() => void unlock());
-    return () => cancelAnimationFrame(frame);
-  }, [ready, locked, returns, unlock]);
-
-  return { locked, unlock };
-}
+// En iOS una presentación modal de UIKit sale del árbol protegido y
+// puede sobrevivir al bloqueo. Mantener la animación dentro del Stack.
+const sheet = Platform.OS === "ios"
+  ? { animation: "slide_from_bottom" as const }
+  : { presentation: "modal" as const };
 
 function Blocked({ reason }: { reason: "no_studio" | "email_unverified" }) {
   const { t } = useTranslation();
@@ -151,8 +95,8 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 
 export default function StudioAppLayout() {
   const { t } = useTranslation();
-  const { status, blocked, loadError, reload, signOut } = useStudio();
-  const { locked, unlock } = useBiometricLock(status === "ready");
+  const { status, sessionCurrent, blocked, loadError, reload, signOut } = useStudio();
+  const { ready, enabled, locked, cycle, onResume, unlock, canRecover } = useBiometricLock(status === "ready", sessionCurrent);
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
 
@@ -199,6 +143,7 @@ export default function StudioAppLayout() {
     );
   }
 
+  const visible = ready && !overlay;
   return (
     <View style={styles.root}>
       {/* Con un estado encima, lo de abajo no se ve, no se lee ni se toca.
@@ -206,24 +151,36 @@ export default function StudioAppLayout() {
           las pantallas del Stack nativo seguían en el árbol de
           accesibilidad (TalkBack leía el estudio con la app bloqueada). Se
           oculta sin desmontar para no perder la ruta pedida. */}
-      <View
-        style={[styles.root, overlay ? styles.hidden : null]}
-        importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
-        aria-hidden={overlay ? true : undefined}
-        pointerEvents={overlay ? "none" : "auto"}
+      <StudioBoundary
+        style={styles.privacyView}
+        visible={visible}
+        armed={visible && enabled}
+        acknowledgedCycle={cycle}
+        onResume={onResume}
       >
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.canvas },
-            animation: "slide_from_right",
-          }}
+        <View
+          style={[styles.root, visible ? null : styles.hidden]}
+          importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+          aria-hidden={visible ? undefined : true}
+          pointerEvents={visible ? "auto" : "none"}
         >
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
-          <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
-        </Stack>
-      </View>
+          <StudioRecoveryActive.Provider value={canRecover}>
+            <StudioContentVisible.Provider value={visible}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.canvas },
+                  animation: "slide_from_right",
+                }}
+              >
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="gallery/[id]/new-code" options={sheet} />
+                <Stack.Screen name="appointment/[id]" options={sheet} />
+              </Stack>
+            </StudioContentVisible.Provider>
+          </StudioRecoveryActive.Provider>
+        </View>
+      </StudioBoundary>
       {/* Fondo bajo la barra de estado: al hacer scroll, el contenido pasaba
           por debajo del reloj y los iconos. */}
       <View pointerEvents="none" style={[styles.statusBar, { height: insets.top }]} />
@@ -234,6 +191,7 @@ export default function StudioAppLayout() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
+  privacyView: { position: "absolute", width: 1, height: 1 },
   hidden: { display: "none" },
   statusBar: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: colors.canvas },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.canvas },

@@ -1,9 +1,11 @@
+import * as Network from "expo-network";
 import { AppState } from "react-native";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -15,6 +17,7 @@ import i18n from "@/lib/i18n";
 import { setMode } from "@/lib/mode";
 import { inform } from "@/lib/studio/confirm";
 import { createMfaFlow } from "@/lib/studio/mfa-flow";
+import { observeStudioReconnect } from "@/lib/studio/network-recovery";
 import { appIncluded } from "@/lib/studio/plan";
 import { syncPushDevice, unregisterPushDevice } from "@/lib/studio/push";
 import { hasSessionToLoad } from "@/lib/studio/errors";
@@ -43,17 +46,15 @@ export type BlockReason = "no_studio" | "email_unverified";
 
 type StudioState = {
   status: StudioStatus;
+  sessionCurrent: () => boolean;
   me: Me | null;
   blocked: BlockReason | null;
   /** Clave de texto del error que impidió cargar el perfil. */
   loadError: string | null;
   /** La sesión venció (refresh token inválido): el login lo explica. */
   expired: boolean;
-  /**
-   * Sube cada vez que el perfil carga bien. Las pantallas que quedaron en
-   * error (p. ej. sin red al abrir) lo miran para volver a cargar solas.
-   */
-  generation: number;
+  /** Último evento que permite reintentar las lecturas fallidas. */
+  recovery: { source: "network" | "profile"; epoch: number } | null;
   signIn: (email: string, password: string) => Promise<void>;
   /** Segundo paso: el código de 6 dígitos. Lanza `MfaError`. */
   verifyMfa: (code: string) => Promise<void>;
@@ -100,9 +101,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [blocked, setBlocked] = useState<BlockReason | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
-  const [generation, setGeneration] = useState(0);
+  const [recovery, setRecovery] = useState<StudioState["recovery"]>(null);
   // Época de la sesión cuyo perfil se está pidiendo, o `null`.
   const loading = useRef<number | null>(null);
+  // La primera lectura de red puede adelantarse al fallo del arranque.
+  // Sólo la misma sesión puede consumirla al terminar esa carga.
+  const pendingConnection = useRef<number | null>(null);
+  const retryProfile = useRef<(() => void) | null>(null);
 
   const loadMe = useCallback(async () => {
     const epoch = mfaFlow.epoch();
@@ -117,7 +122,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setMe(profile);
       setBlocked(null);
       setLoadError(null);
-      // Sin la app en el plan, solo `/me` responde: ni push ni `generation`
+      // Sin la app en el plan, solo `/me` responde: ni push ni `recovery`
       // (las pantallas recargan cuando el plan vuelve a incluir la app).
       if (!appIncluded(profile)) {
         setStatus("plan");
@@ -125,7 +130,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return;
       }
       setStatus("ready");
-      setGeneration((n) => n + 1);
+      setRecovery({ source: "profile", epoch });
       void setMode("studio");
       // Cada arranque refresca el teléfono en el servidor (idioma, versión,
       // last_seen). Si falla, la app sigue: solo se pierden avisos.
@@ -161,6 +166,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
     mfaFlow.reset();
+    setRecovery(null);
     setExpired(true);
     setMe(null);
     setStatus("signedOut");
@@ -195,9 +201,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
   }, [expire, loadMe]);
 
+  const onReconnect = useEffectEvent((initial: boolean) => {
+    const offline = status === "error" && loadError === "errors.offline";
+    if (initial && status === "loading") {
+      pendingConnection.current = mfaFlow.epoch();
+      return;
+    }
+    pendingConnection.current = null;
+    if (initial && !offline) return;
+    getSupabase().auth.notifyNetworkRestored();
+    if (status === "ready" && recovery?.epoch === mfaFlow.epoch()) {
+      setRecovery({ source: "network", epoch: recovery.epoch });
+    }
+    if (offline &&
+        (AppState.currentState === "active" || AppState.currentState === null)) {
+      retryProfile.current?.();
+    }
+  });
+
   useEffect(() => {
     if (!isStudioConfigured) return;
     const auth = getSupabase().auth;
+    const stopObserving = observeStudioReconnect(Network, onReconnect, () => {
+      pendingConnection.current = null;
+    });
     let active = true;
     auth
       .getSession()
@@ -213,12 +240,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const { data } = auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
         mfaFlow.reset();
+        setRecovery(null);
         setMe(null);
         setStatus("signedOut");
       }
     });
     return () => {
       active = false;
+      pendingConnection.current = null;
+      stopObserving();
       data.subscription.unsubscribe();
     };
   }, [loadMe]);
@@ -231,6 +261,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
       mfaFlow.begin(data.user?.factors);
+      setRecovery(null);
       setExpired(false);
       setStatus("loading");
       await loadMe();
@@ -240,6 +271,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     mfaFlow.reset();
+    setRecovery(null);
     // Primero el token de push: después ya no hay sesión para borrarlo.
     await unregisterPushDevice();
     // `local`: cierra solo este teléfono, no la sesión de la web.
@@ -258,8 +290,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // Sin red (o con el servidor caído) el perfil se reintenta solo, sin
   // pasar por la pantalla de carga: cada vez más espaciado y, además, al
-  // volver a la app. Al cargar, `generation` avisa a las pestañas.
+  // volver a la app. Al cargar, `recovery` avisa a las pestañas.
   useEffect(() => {
+    if (status === "loading") return;
+    const connectedDuringLoad = pendingConnection.current === mfaFlow.epoch();
+    pendingConnection.current = null;
     if (status !== "error") return;
     let cancelled = false;
     let attempt = 0;
@@ -275,18 +310,23 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }, Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt));
     };
     schedule();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
+    const retryNow = () => {
       attempt = 0;
       void loadMe();
       schedule();
+    };
+    retryProfile.current = retryNow;
+    if (connectedDuringLoad && loadError === "errors.offline") onReconnect(true);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") retryNow();
     });
     return () => {
       cancelled = true;
+      retryProfile.current = null;
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [status, loadMe]);
+  }, [status, loadError, loadMe]);
 
   // Al volver a la app (quizá de mejorar el plan en la web), se mira de nuevo.
   useEffect(() => {
@@ -297,14 +337,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove();
   }, [status, loadMe]);
 
+  // La época es la del perfil, incluso si se renderiza mientras signOut
+  // espera a que se elimine el token de push.
+  const epoch = recovery?.epoch;
+  const sessionCurrent = useCallback(() => status === "ready" && mfaFlow.epoch() === epoch, [status, epoch]);
   const value = useMemo<StudioState>(
     () => ({
       status,
+      sessionCurrent,
       me,
       blocked,
       loadError,
       expired,
-      generation,
+      recovery,
       signIn,
       verifyMfa: mfaFlow.verify,
       recoverWithCode: mfaFlow.recover,
@@ -312,7 +357,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       signOut,
       reload,
     }),
-    [status, me, blocked, loadError, expired, generation, signIn, signOut, reload],
+    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, signOut, reload],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

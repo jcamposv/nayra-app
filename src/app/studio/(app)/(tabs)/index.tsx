@@ -16,7 +16,7 @@ import {
 } from "@/lib/studio/push";
 import { isListStale, mergeCoverUrls } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
-import { useErrorText } from "@/lib/studio/use-resource";
+import { useErrorText, useRetryOnRecovery } from "@/lib/studio/use-resource";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
@@ -109,7 +109,7 @@ function PushInvite() {
 /** Galerías con su actividad, de 50 en 50 por cursor. */
 export default function StudioGalleriesScreen() {
   const { t } = useTranslation();
-  const { me, generation } = useStudio();
+  const { me } = useStudio();
   const errorText = useErrorText();
   const [items, setItems] = useState<StudioGallery[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -182,15 +182,7 @@ export default function StudioGalleriesScreen() {
     void fetchFirst();
   }, [fetchFirst]);
 
-  // Abrió sin red: cuando el perfil vuelve a cargar, la lista también.
-  const seenGeneration = useRef(generation);
-  // Sin pasar por la carga: el error sigue a la vista hasta que llega la lista.
-  const failed = error !== null;
-  useEffect(() => {
-    if (seenGeneration.current === generation) return;
-    seenGeneration.current = generation;
-    if (failed) void fetchFirst();
-  }, [generation, failed, fetchFirst]);
+  useRetryOnRecovery(error, fetchFirst, moreError, loadMore);
 
   const itemsRef = useRef(items);
   useEffect(() => {

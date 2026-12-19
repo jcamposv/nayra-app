@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { Check, Plus, X } from "lucide-react-native";
@@ -12,6 +12,7 @@ import {
   type AppointmentType,
 } from "@/api/studio";
 import { Button } from "@/components/button";
+import { StudioModal } from "@/components/studio/studio-modal";
 import {
   ActionRow,
   Field,
@@ -155,7 +156,7 @@ export default function StudioTypesScreen() {
         </View>
       </ScrollView>
 
-      <Modal visible={draft !== null} transparent animationType="slide" onRequestClose={() => setDraft(null)}>
+      <StudioModal visible={draft !== null} transparent animationType="slide" onRequestClose={() => setDraft(null)}>
         <Pressable
           style={styles.scrim}
           accessibilityRole="button"
@@ -210,7 +211,7 @@ export default function StudioTypesScreen() {
             ) : null}
           </View>
         ) : null}
-      </Modal>
+      </StudioModal>
     </View>
   );
 }
