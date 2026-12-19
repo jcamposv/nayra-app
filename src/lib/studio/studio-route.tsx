@@ -3,6 +3,7 @@ import { usePathname } from "expo-router";
 
 import { invalidateConfirmations } from "@/lib/studio/confirm";
 
+export const StudioRecoveryActive = createContext(false);
 const StudioRoute = createContext({ active: false, departures: 0 });
 
 // Vive sobre el Stack. Incluso si /a/... se sustituye antes de que vuelva

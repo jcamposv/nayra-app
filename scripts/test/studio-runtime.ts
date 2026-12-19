@@ -11,14 +11,26 @@ Object.assign(globalThis, {
 });
 process.env.EXPO_PUBLIC_API_URL = "https://studio.example.test";
 
+const listeners = new Set<(state: string) => void>();
 export const device = {
   path: "/studio/settings",
   client: null as SupabaseClient | null,
   network: (_state: { isConnected: boolean }) => {},
   accept: (): void => { throw new Error("No hay alerta"); },
   enabled: true,
+  unregister: async () => {},
+  appState(state: string) {
+    AppState.currentState = state;
+    listeners.forEach((listener) => listener(state));
+  },
 };
-export const AppState = { currentState: "active", addEventListener: () => ({ remove() {} }) };
+export const AppState = {
+  currentState: "active",
+  addEventListener(_event: string, listener: (state: string) => void) {
+    listeners.add(listener);
+    return { remove() { listeners.delete(listener); } };
+  },
+};
 export const Platform = { OS: "android" };
 export const Alert = {
   alert(_title: string, _message: string, buttons: { onPress: () => void }[]) {
@@ -32,7 +44,7 @@ export const authenticate = async () => true;
 export const isStudioConfigured = true;
 export const getSupabase = () => device.client;
 export const syncPushDevice = async () => {};
-export const unregisterPushDevice = async () => {};
+export const unregisterPushDevice = () => device.unregister();
 export const setMode = async () => {};
 export default { t: (key: string) => key };
 export const getNetworkStateAsync = async () => ({});

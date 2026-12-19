@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import type { StudioResumeEvent } from "./privacy-view.tsx";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { device } from "../../../scripts/test/studio-runtime.ts";
@@ -45,7 +46,13 @@ for (const failure of ["offline", "server", "invalid", "disconnect"] as const) {
   });
 }
 
-test("reconnection with a loaded profile retries only the offline page once", async (context) => {
+const { useRetryOnRecovery } = await import("./use-resource.ts");
+const { StudioApiError } = await import("../../api/studio.ts");
+const { StudioRouteProvider, StudioRecoveryActive } = await import("./studio-route.tsx");
+const { useBiometricLock } = await import("./use-biometric-lock.ts");
+const offline = new StudioApiError("offline", 0);
+
+function loadedStudio(context: TestContext) {
   const { client, storage, storageKey } = refreshClient(context, "offline", false);
   storage.set(storageKey, JSON.stringify({
     ...JSON.parse(storage.get(storageKey)!),
@@ -54,9 +61,11 @@ test("reconnection with a loaded profile retries only the offline page once", as
   device.client = client;
   const profile = context.mock.method(globalThis, "fetch", async () =>
     Response.json({ modules: { app: true }, user: { id: "photographer" } }));
-  const { useRetryOnRecovery } = await import("./use-resource.ts");
-  const { StudioApiError } = await import("../../api/studio.ts");
-  const offline = new StudioApiError("offline", 0);
+  return { client, profile };
+}
+
+test("reconnection with a loaded profile retries only the offline page once", async (context) => {
+  const { client, profile } = loadedStudio(context);
   const wrongPage = context.mock.fn();
   const refresh = context.mock.fn();
   const more = context.mock.fn();
@@ -68,7 +77,9 @@ test("reconnection with a loaded profile retries only the offline page once", as
     return null;
   }
   function Studio() {
-    return useStudio().status === "ready" ? createElement(Lists) : null;
+    return useStudio().status === "ready"
+      ? createElement(StudioRecoveryActive.Provider, { value: true }, createElement(Lists))
+      : null;
   }
   let root!: ReactTestRenderer;
   await act(async () => {
@@ -82,6 +93,82 @@ test("reconnection with a loaded profile retries only the offline page once", as
     assert.equal(wrongPage.mock.callCount(), 0);
     assert.equal(refresh.mock.callCount(), 1);
     assert.equal(more.mock.callCount(), 1);
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("pending recovery belongs to the foreground, unlocked studio session", async (context) => {
+  const { client } = loadedStudio(context);
+  const refresh = context.mock.fn();
+  let lock!: ReturnType<typeof useBiometricLock>;
+  let session!: ReturnType<typeof useStudio>;
+  function List() {
+    useRetryOnRecovery(offline, refresh);
+    return null;
+  }
+  function Studio() {
+    session = useStudio();
+    lock = useBiometricLock(session.status === "ready", session.sessionCurrent);
+    return createElement(StudioRecoveryActive.Provider, { value: lock.canRecover },
+      session.status === "ready" ? createElement(List) : null);
+  }
+  const tree = () => createElement(StudioProvider, null,
+    createElement(StudioRouteProvider, null, createElement(Studio)));
+  const resume = (cycle: number, awayMs: number) =>
+    lock.onResume({ nativeEvent: { cycle, awayMs } } as StudioResumeEvent);
+  const reconnect = async () => {
+    await act(async () => {
+      device.network({ isConnected: false });
+      device.network({ isConnected: true });
+    });
+  };
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(tree()); });
+  try {
+    await reconnect();
+    assert.equal(refresh.mock.callCount(), 0);
+    await act(async () => lock.unlock());
+    assert.equal(refresh.mock.callCount(), 1);
+    device.path = "/access";
+    await act(async () => root.update(tree()));
+    await reconnect();
+    await act(async () => device.appState("background"));
+    await act(async () => device.appState("active"));
+    device.path = "/studio/settings";
+    await act(async () => root.update(tree()));
+    assert.equal(refresh.mock.callCount(), 1);
+    await act(async () => lock.unlock());
+    assert.equal(refresh.mock.callCount(), 2);
+    await act(async () => device.appState("background"));
+    await reconnect();
+    await act(async () => device.appState("active"));
+    assert.equal(refresh.mock.callCount(), 2);
+    await act(async () => resume(1, 65_000));
+    assert.equal(refresh.mock.callCount(), 2);
+    await act(async () => lock.unlock());
+    assert.equal(refresh.mock.callCount(), 3);
+    await act(async () => device.appState("background"));
+    await reconnect();
+    const push = Promise.withResolvers<void>();
+    context.mock.method(device, "unregister", () => push.promise);
+    let leaving!: Promise<void>;
+    await act(async () => {
+      leaving = session.signOut();
+      device.appState("active");
+      resume(2, 10_000);
+    });
+    assert.equal(session.status, "ready");
+    assert.equal(session.sessionCurrent(), false);
+    await reconnect();
+    await act(async () => {
+      push.resolve();
+      await leaving;
+    });
+    assert.equal(refresh.mock.callCount(), 3);
+    assert.equal(session.recovery, null);
+    assert.equal(session.sessionCurrent(), false);
   } finally {
     await act(async () => root.unmount());
     await client.auth.stopAutoRefresh();

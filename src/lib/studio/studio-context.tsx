@@ -54,7 +54,7 @@ type StudioState = {
   /** La sesión venció (refresh token inválido): el login lo explica. */
   expired: boolean;
   /** Último evento que permite reintentar las lecturas fallidas. */
-  recovery: { source: "network" | "profile" } | null;
+  recovery: { source: "network" | "profile"; epoch: number } | null;
   signIn: (email: string, password: string) => Promise<void>;
   /** Segundo paso: el código de 6 dígitos. Lanza `MfaError`. */
   verifyMfa: (code: string) => Promise<void>;
@@ -130,7 +130,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return;
       }
       setStatus("ready");
-      setRecovery({ source: "profile" });
+      setRecovery({ source: "profile", epoch });
       void setMode("studio");
       // Cada arranque refresca el teléfono en el servidor (idioma, versión,
       // last_seen). Si falla, la app sigue: solo se pierden avisos.
@@ -166,6 +166,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
     mfaFlow.reset();
+    setRecovery(null);
     setExpired(true);
     setMe(null);
     setStatus("signedOut");
@@ -209,7 +210,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     pendingConnection.current = null;
     if (initial && !offline) return;
     getSupabase().auth.notifyNetworkRestored();
-    if (status === "ready") setRecovery({ source: "network" });
+    if (status === "ready" && recovery?.epoch === mfaFlow.epoch()) {
+      setRecovery({ source: "network", epoch: recovery.epoch });
+    }
     if (offline &&
         (AppState.currentState === "active" || AppState.currentState === null)) {
       retryProfile.current?.();
@@ -237,6 +240,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const { data } = auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
         mfaFlow.reset();
+        setRecovery(null);
         setMe(null);
         setStatus("signedOut");
       }
@@ -257,6 +261,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
       mfaFlow.begin(data.user?.factors);
+      setRecovery(null);
       setExpired(false);
       setStatus("loading");
       await loadMe();
@@ -266,6 +271,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     mfaFlow.reset();
+    setRecovery(null);
     // Primero el token de push: después ya no hay sesión para borrarlo.
     await unregisterPushDevice();
     // `local`: cierra solo este teléfono, no la sesión de la web.
@@ -331,7 +337,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove();
   }, [status, loadMe]);
 
-  const epoch = mfaFlow.epoch();
+  // La época es la del perfil, incluso si se renderiza mientras signOut
+  // espera a que se elimine el token de push.
+  const epoch = recovery?.epoch;
   const sessionCurrent = useCallback(() => status === "ready" && mfaFlow.epoch() === epoch, [status, epoch]);
   const value = useMemo<StudioState>(
     () => ({

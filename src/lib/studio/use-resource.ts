@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type SetStateAction } from "react";
+import { AppState } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { StudioApiError } from "@/api/studio";
 import { errorMessageKey } from "@/lib/studio/errors";
+import { StudioRecoveryActive } from "@/lib/studio/studio-route";
 import { useStudio } from "@/lib/studio/studio-context";
 
 type State<T> = { key: string | null; data: T | null; error: Error | null };
@@ -93,17 +95,18 @@ export function useRetryOnRecovery(
   moreError?: unknown,
   loadMore?: () => void,
 ) {
-  const { recovery } = useStudio();
+  const { recovery, sessionCurrent } = useStudio();
+  const active = useContext(StudioRecoveryActive);
   const seen = useRef(recovery);
   useEffect(() => {
-    if (seen.current === recovery) return;
+    if (seen.current === recovery || !active || AppState.currentState !== "active" || !sessionCurrent()) return;
     seen.current = recovery;
     const retry = (cause: unknown) => cause != null && (
       recovery?.source === "profile" || (cause instanceof StudioApiError && cause.code === "offline")
     );
     if (retry(error)) reload();
     else if (retry(moreError)) loadMore?.();
-  }, [recovery, error, moreError, reload, loadMore]);
+  }, [active, sessionCurrent, recovery, error, moreError, reload, loadMore]);
 }
 
 /** Texto de un error de la API (o genérico). */

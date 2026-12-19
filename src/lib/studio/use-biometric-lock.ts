@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState, Platform } from "react-native";
 
 import { authenticate, biometricsEnabled, subscribeToBiometricPreference } from "@/lib/studio/biometrics";
 import { useStudioRoute } from "@/lib/studio/studio-route";
@@ -16,11 +17,24 @@ export function useBiometricLock(sessionReady: boolean, sessionCurrent: () => bo
   });
   const { locked, cycle, lockCycle } = state;
   const [enabled, setEnabled] = useState(true);
+  const [foreground, setForeground] = useState(AppState.currentState === "active");
+  const [resumed, setResumed] = useState(true);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setForeground(state === "active");
+      // AppState puede adelantarse al cálculo nativo de los 60 segundos.
+      if (state === "background" && Platform.OS !== "web" && active && enabled) {
+        setResumed(false);
+      }
+    });
+    return () => subscription.remove();
+  }, [active, enabled]);
   const prompting = useRef(false);
   const [seen, setSeen] = useState(departures);
   // Resolver antes de pintar, también si la pantalla estuvo congelada.
   if (seen !== departures) {
     setSeen(departures);
+    setResumed(true);
     if (enabled) setState(lockStudio);
   }
 
@@ -61,6 +75,7 @@ export function useBiometricLock(sessionReady: boolean, sessionCurrent: () => bo
 
   const onResume = useCallback(({ nativeEvent: { cycle, awayMs } }: StudioResumeEvent) => {
     invalidateConfirmations();
+    setResumed(true);
     // El ciclo se confirma en el mismo render que oculta el Stack.
     setState((current) => resumeStudio(current, enabled, cycle, awayMs));
   }, [enabled]);
@@ -75,5 +90,6 @@ export function useBiometricLock(sessionReady: boolean, sessionCurrent: () => bo
     return () => cancelAnimationFrame(frame);
   }, [ready, locked, unlock]);
 
-  return { ready, enabled, locked, cycle, onResume, unlock };
+  const canRecover = ready && locked === false && foreground && resumed;
+  return { ready, enabled, locked, cycle, onResume, unlock, canRecover };
 }
