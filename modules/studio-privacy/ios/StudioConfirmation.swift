@@ -1,15 +1,44 @@
+import ExpoModulesCore
 import UIKit
 
-// Alert.alert de React Native se presenta en una UIWindow propia sobre
-// .alert. Los avisos de un solo botón tienen una continuación que conservar.
+// Sólo esta ventana, creada por el estudio, se oculta al bloquear. No
+// inspeccionar ni cerrar los avisos de otros controladores de la escena.
 @MainActor
-func dismissStudioConfirmation(in scene: UIWindowScene?) {
-  guard let scene else { return }
-  for window in scene.windows where window.windowLevel > .alert {
-    guard let alert = window.rootViewController?.presentedViewController as? UIAlertController,
-      alert.actions.count == 2, alert.actions.contains(where: { $0.style == .cancel }) else { continue }
-    alert.dismiss(animated: false)
+final class StudioAlert {
+  private let window: UIWindow
+  private let promise: Promise
+  private let confirmation: Bool
+  var visible: Bool { !window.isHidden }
+
+  init(scene: UIWindowScene, title: String, message: String, accept: String,
+       cancel: String?, destructive: Bool, promise: Promise) {
+    self.promise = promise
+    confirmation = cancel != nil
+    window = UIWindow(windowScene: scene)
+    window.windowLevel = .alert + 1
+    let host = UIViewController()
+    window.rootViewController = host
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    if let cancel {
+      alert.addAction(UIAlertAction(title: cancel, style: .cancel) { [weak self] _ in self?.finish(false) })
+    }
+    alert.addAction(UIAlertAction(title: accept, style: destructive ? .destructive : .default) {
+      [weak self] _ in self?.finish(true)
+    })
+    window.isHidden = false
+    host.present(alert, animated: false)
+  }
+
+  func setVisible(_ visible: Bool) {
+    guard window.windowScene != nil else { return }
+    if !visible && confirmation { finish(false) }
+    else { window.isHidden = !visible }
+  }
+
+  func finish(_ accepted: Bool) {
+    guard window.windowScene != nil else { return }
     window.isHidden = true
     window.windowScene = nil
+    promise.resolve(accepted)
   }
 }

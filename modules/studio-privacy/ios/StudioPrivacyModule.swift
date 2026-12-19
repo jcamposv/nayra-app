@@ -2,9 +2,30 @@ import ExpoModulesCore
 import UIKit
 
 public class StudioPrivacyModule: Module {
+  private weak var studio: StudioPrivacyView?
+
   public func definition() -> ModuleDefinition {
     Name("StudioPrivacy")
+    AsyncFunction("alert") { (title: String, message: String, accept: String, cancel: String?,
+                              destructive: Bool, promise: Promise) in
+      MainActor.assumeIsolated {
+        guard let view = self.studio, let scene = view.window?.windowScene else {
+          promise.resolve(false)
+          return
+        }
+        view.alert?.finish(false)
+        view.alert = StudioAlert(scene: scene, title: title, message: message, accept: accept,
+                                 cancel: cancel, destructive: destructive, promise: promise)
+        view.updateVisibility()
+      }
+    }.runOnQueue(.main)
+
     View(StudioPrivacyView.self) {
+      OnViewDidUpdateProps { (view: StudioPrivacyView) in
+        self.studio = view
+        view.updateVisibility()
+      }
+      Prop("contentVisible") { (view: StudioPrivacyView, value: Bool) in view.contentVisible = value }
       Events("onResume")
       Prop("armed") { (view: StudioPrivacyView, value: Bool) in view.armed = value }
       Prop("acknowledgedCycle") { (view: StudioPrivacyView, cycle: Int) in view.acknowledge(cycle) }
@@ -15,6 +36,9 @@ public class StudioPrivacyModule: Module {
 final class StudioPrivacyView: ExpoView {
   let onResume = EventDispatcher()
   var armed = false
+  var contentVisible = false
+  var alert: StudioAlert?
+  private var deadline: DispatchWorkItem?
   private var cover: UIWindow?
   private var cycle = 0
   private var backgroundAt: ContinuousClock.Instant?
@@ -30,7 +54,11 @@ final class StudioPrivacyView: ExpoView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil {
+    if window == nil || (cover != nil && window?.windowScene !== cover?.windowScene) {
+      // La vista contiene el navegador completo. Cuando se separa de la
+      // escena sólo puede quedar su ventana de alerta, que retiramos primero.
+      alert?.finish(false)
+      alert = nil
       removeCover()
       awaitingResume = false
       backgroundAt = nil
@@ -39,13 +67,14 @@ final class StudioPrivacyView: ExpoView {
 
   @objc private func willDeactivate(_ notification: Notification) {
     guard let window, notification.object as? UIScene === window.windowScene else { return }
+    deadline?.cancel()
+    deadline = nil
     cycle += 1
     awaitingResume = true
+    alert?.setVisible(false)
     guard let scene = window.windowScene, armed || cover != nil else { return }
-    dismissStudioConfirmation(in: scene)
     guard cover == nil else { return }
-    // Una subvista de la ventana del navegador puede quedar bajo una hoja
-    // de UIKit. Esta ventana cubre toda la escena sin robar el foco.
+    // Cubrir también la transición del navegador sin robarle el foco.
     let shield = UIWindow(windowScene: scene)
     shield.windowLevel = .alert + 2
     shield.rootViewController = UIViewController()
@@ -65,6 +94,7 @@ final class StudioPrivacyView: ExpoView {
     guard let window, notification.object as? UIScene === window.windowScene,
       awaitingResume else { return }
     awaitingResume = false
+    if cover == nil { updateVisibility() }
     let away = backgroundAt.map { $0.duration(to: ContinuousClock.now) } ?? .zero
     backgroundAt = nil
     let milliseconds = Double(away.components.seconds) * 1000
@@ -72,37 +102,41 @@ final class StudioPrivacyView: ExpoView {
     onResume(["cycle": cycle, "awayMs": milliseconds])
   }
 
+  func updateVisibility() {
+    // El Stack y los selectores están dentro de esta misma vista. Nunca
+    // cerramos una cadena de presentaciones ajena al estudio.
+    isHidden = !contentVisible
+    alert?.setVisible(contentVisible && cover == nil && !awaitingResume)
+  }
+
   func acknowledge(_ acknowledged: Int) {
-    // Fabric aplica armed y el bloqueo en la misma transacción.
+    guard acknowledged == cycle, !awaitingResume, cover != nil, deadline == nil else { return }
+    // Esperar a que Fabric aplique las propiedades del mismo ciclo. Si una
+    // transición se atasca, restablecer el árbol protegido antes de ceder.
+    let retry = DispatchWorkItem { [weak self] in
+      self?.finishResume(acknowledged, restore: true)
+    }
+    deadline = retry
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: retry)
     DispatchQueue.main.async { [weak self] in
-      self?.finishResume(acknowledged)
+      self?.finishResume(acknowledged, restore: false)
     }
   }
 
-  private func finishResume(_ acknowledged: Int) {
-    guard cycle == acknowledged, !awaitingResume, cover != nil else { return }
-    guard !armed, let root = window?.rootViewController else {
-      removeCover()
-      return
-    }
-
-    // Al bloquear, el Stack ya está oculto, pero UIKit puede seguir
-    // animando la hoja (incluso un gesto de cierre que luego se cancela).
-    let sheet = root.presentedViewController
-    if let transition = sheet?.transitionCoordinator ?? root.transitionCoordinator,
-      transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
-        self?.acknowledge(acknowledged)
-      }) { return }
-    guard sheet != nil else {
-      removeCover()
-      return
-    }
-    root.dismiss(animated: false) { [weak self] in
-      self?.acknowledge(acknowledged)
-    }
+  private func finishResume(_ acknowledged: Int, restore: Bool) {
+    guard cycle == acknowledged, !awaitingResume, let cover else { return }
+    if restore { updateVisibility() }
+    // Las dos superficies son nuestras. El navegador vuelve autorizado o
+    // comprobamos que ni él ni la alerta puedan verse, incluso sin raíz.
+    let authorized = contentVisible && window?.windowScene === cover.windowScene
+    guard authorized || (isHidden && alert?.visible != true) else { return }
+    removeCover()
+    updateVisibility()
   }
 
   private func removeCover() {
+    deadline?.cancel()
+    deadline = nil
     cover?.isHidden = true
     cover?.windowScene = nil
     cover = nil

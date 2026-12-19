@@ -77,9 +77,9 @@ grandes en Android, y un único blob con todas crecería sin techo.
   `scope: "local"`, que no cierra la sesión de la web.
 - **Biometría:** opcional desde Ajustes (`expo-local-authentication`); se pide
   al abrir y al volver tras un minuto en segundo plano. En iOS, una ventana
-  opaca cubre también las hojas de cita y «Nuevo código». Si hay bloqueo,
-  la cubierta espera a que UIKit termine de cerrarlas. Tras desbloquear,
-  hay que volver a abrirlas.
+  opaca cubre la escena. Las citas, «Nuevo código» y los selectores viven
+  dentro del navegador protegido. Tras desbloquear se conserva el borrador.
+  El estudio oculta sus avisos informativos y descarta sus confirmaciones.
 - **Avisos push:** `expo-notifications`. El permiso se pide desde la
   invitación de la lista de galerías o desde Ajustes, nunca al arrancar. El
   token se registra en `POST /devices` (con un `installationId` propio) al
@@ -343,5 +343,7 @@ Con Face ID habilitado y datos ficticios, abrir una cita desde Agenda y
 repetir con «Nuevo código». Ir a Ajustes de iOS durante 66 s y grabar el
 regreso. Revisar todos los fotogramas, incluso si el aviso biométrico tarda
 en aparecer. Sólo deben verse la cubierta, el bloqueo y el aviso. Cancelar,
-comprobar que no se puede tocar la hoja, reintentar y desbloquear. Repetir
+comprobar que no se puede tocar la hoja, reintentar y verificar que vuelve
+el borrador. Repetir con un selector y con un aviso informativo. Comprobar
+también que «Cerrar sesión» funciona tras cancelar la biometría. Repetir
 con 10 s fuera y comprobar que la hoja sigue abierta sin pedir Face ID.

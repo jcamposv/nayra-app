@@ -11,12 +11,18 @@ import { MfaChallenge } from "@/components/studio/mfa/challenge";
 import { StudioContentVisible } from "@/components/studio/studio-modal";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { useBiometricKind } from "@/lib/studio/biometrics";
-import { StudioPrivacyView } from "@/lib/studio/privacy-view";
+import { StudioBoundary } from "@/lib/studio/privacy-view";
 import { useBiometricLock } from "@/lib/studio/use-biometric-lock";
 import { canLinkToBilling } from "@/lib/studio/plan";
 import { StudioRecoveryActive } from "@/lib/studio/studio-route";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
+
+// En iOS una presentación modal de UIKit sale del árbol protegido y
+// puede sobrevivir al bloqueo. Mantener la animación dentro del Stack.
+const sheet = Platform.OS === "ios"
+  ? { animation: "slide_from_bottom" as const }
+  : { presentation: "modal" as const };
 
 function Blocked({ reason }: { reason: "no_studio" | "email_unverified" }) {
   const { t } = useTranslation();
@@ -145,39 +151,40 @@ export default function StudioAppLayout() {
           las pantallas del Stack nativo seguían en el árbol de
           accesibilidad (TalkBack leía el estudio con la app bloqueada). Se
           oculta sin desmontar para no perder la ruta pedida. */}
-      <View
-        style={[styles.root, visible ? null : styles.hidden]}
-        importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
-        aria-hidden={visible ? undefined : true}
-        pointerEvents={visible ? "auto" : "none"}
+      <StudioBoundary
+        style={styles.privacyView}
+        visible={visible}
+        armed={visible && enabled}
+        acknowledgedCycle={cycle}
+        onResume={onResume}
       >
-        <StudioRecoveryActive.Provider value={canRecover}>
-          <StudioContentVisible.Provider value={visible}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.canvas },
-                animation: "slide_from_right",
-              }}
-            >
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="gallery/[id]/new-code" options={{ presentation: "modal" }} />
-              <Stack.Screen name="appointment/[id]" options={{ presentation: "modal" }} />
-            </Stack>
-          </StudioContentVisible.Provider>
-        </StudioRecoveryActive.Provider>
-      </View>
+        <View
+          style={[styles.root, visible ? null : styles.hidden]}
+          importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+          aria-hidden={visible ? undefined : true}
+          pointerEvents={visible ? "auto" : "none"}
+        >
+          <StudioRecoveryActive.Provider value={canRecover}>
+            <StudioContentVisible.Provider value={visible}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.canvas },
+                  animation: "slide_from_right",
+                }}
+              >
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="gallery/[id]/new-code" options={sheet} />
+                <Stack.Screen name="appointment/[id]" options={sheet} />
+              </Stack>
+            </StudioContentVisible.Provider>
+          </StudioRecoveryActive.Provider>
+        </View>
+      </StudioBoundary>
       {/* Fondo bajo la barra de estado: al hacer scroll, el contenido pasaba
           por debajo del reloj y los iconos. */}
       <View pointerEvents="none" style={[styles.statusBar, { height: insets.top }]} />
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
-      <StudioPrivacyView
-        style={styles.privacyView}
-        pointerEvents="none"
-        armed={visible && enabled}
-        acknowledgedCycle={cycle}
-        onResume={onResume}
-      />
     </View>
   );
 }

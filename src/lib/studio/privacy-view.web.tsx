@@ -5,3 +5,7 @@ export type StudioResumeEvent = NativeSyntheticEvent<{ cycle: number; awayMs: nu
 export function StudioPrivacyView() {
   return null;
 }
+
+export function StudioBoundary({ children }: { children: React.ReactNode }) {
+  return children;
+}

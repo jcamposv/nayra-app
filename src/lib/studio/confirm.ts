@@ -1,4 +1,5 @@
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
+import { studioAlert } from "@/lib/studio/studio-alert";
 
 // Una alerta del sistema puede sobrevivir a la pantalla que la abrió.
 // Cada permiso sólo dura hasta el siguiente bloqueo o cambio de sesión.
@@ -49,14 +50,7 @@ export function confirmAction(options: {
     if (globalThis.confirm?.(`${options.title}\n\n${options.message}`)) accept();
     return;
   }
-  Alert.alert(options.title, options.message, [
-    { text: options.cancel, style: "cancel" },
-    {
-      text: options.confirm,
-      style: options.destructive ? "destructive" : "default",
-      onPress: accept,
-    },
-  ]);
+  studioAlert(options.title, options.message, options.confirm, accept, options.cancel, options.destructive);
 }
 
 /** Aviso informativo que se cierra con «OK» y luego sigue. */
@@ -66,7 +60,7 @@ export function informThen(title: string, message: string, then: () => void): vo
     then();
     return;
   }
-  Alert.alert(title, message, [{ text: "OK", onPress: then }]);
+  studioAlert(title, message, "OK", then);
 }
 
 /** Aviso informativo que se cierra con «OK». */
