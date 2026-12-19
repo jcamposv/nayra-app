@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Linking, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 
@@ -9,6 +9,7 @@ import { QrCode } from "@/components/studio/qr-code";
 import { LoadingState, MessageState, Notice, ScreenHeader } from "@/components/studio/ui";
 import { formatAccessCode, normalizeCode } from "@/lib/access-code";
 import { confirmAction } from "@/lib/studio/confirm";
+import { shareStudioContent } from "@/lib/studio/share";
 import { useErrorText, useResource } from "@/lib/studio/use-resource";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
@@ -62,7 +63,7 @@ export default function StudioShareScreen() {
   const shareNative = useCallback(
     (share: ShareInfo) =>
       confirmDraft(share, () => {
-        void Share.share({ title: share.title, message: message(share) });
+        void shareStudioContent(message(share), share.title);
       }),
     [confirmDraft, message],
   );

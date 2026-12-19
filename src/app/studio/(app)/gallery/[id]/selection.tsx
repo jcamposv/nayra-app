@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { RefreshControl, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
@@ -11,6 +11,7 @@ import { PhotoCodeLabel } from "@/components/photo-code-label";
 import { StatusDot } from "@/components/protected-line";
 import { IconButton, LoadingState, MessageState, ScreenHeader } from "@/components/studio/ui";
 import { formatDateTime } from "@/lib/studio/format";
+import { shareStudioContent } from "@/lib/studio/share";
 import { useErrorText, useResource } from "@/lib/studio/use-resource";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
@@ -50,10 +51,7 @@ export default function StudioSelectionScreen() {
         .filter(Boolean)
         .join(" "),
     );
-    void Share.share({
-      title: data.gallery.title,
-      message: `${data.gallery.title}\n\n${lines.join("\n")}`,
-    });
+    void shareStudioContent(`${data.gallery.title}\n\n${lines.join("\n")}`, data.gallery.title);
   }, [data]);
 
   const header = (

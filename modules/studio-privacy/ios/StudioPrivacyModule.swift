@@ -12,9 +12,9 @@ public class StudioPrivacyModule: Module {
       }
     }.runOnQueue(.main)
 
-    AsyncFunction("shareCode") { (message: String) in
+    AsyncFunction("share") { (message: String, title: String?) in
       MainActor.assumeIsolated {
-        self.studio?.shareCode(message)
+        self.studio?.share(message, title: title)
       }
     }.runOnQueue(.main)
 
@@ -82,7 +82,7 @@ final class StudioPrivacyView: ExpoView {
 
   // Ventana propia, como la alerta. Incluso el popover queda fuera de la
   // ventana principal y podemos ocultarlo sin cerrar paneles de terceros.
-  func shareCode(_ message: String) {
+  func share(_ message: String, title: String?) {
     guard let scene = window?.windowScene, scene.activationState == .foregroundActive,
       contentVisible, !awaitingResume, cover == nil, shareWindow == nil else { return }
     let panel = UIWindow(windowScene: scene)
@@ -92,7 +92,8 @@ final class StudioPrivacyView: ExpoView {
     shareWindow = panel
     panel.isHidden = false
 
-    let sheet = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+    let item = title.map { StudioShareItem(message: message, title: $0) as Any } ?? message
+    let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
     if let popover = sheet.popoverPresentationController {
       popover.sourceView = host.view
       popover.sourceRect = host.view.bounds
@@ -149,7 +150,7 @@ final class StudioPrivacyView: ExpoView {
     shield.isHidden = false
     cover = shield
     // En iPad la transición de la escena puede fundir cada ventana por
-    // separado. Ocultar también el código detrás de la cubierta.
+    // separado. Ocultar también el panel detrás de la cubierta.
     updateVisibility()
   }
 
@@ -230,5 +231,29 @@ final class StudioPrivacyView: ExpoView {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+  }
+}
+
+private final class StudioShareItem: NSObject, UIActivityItemSource {
+  let message: String
+  let title: String
+
+  init(message: String, title: String) {
+    self.message = message
+    self.title = title
+  }
+
+  func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+    message
+  }
+
+  func activityViewController(_ activityViewController: UIActivityViewController,
+                              itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+    message
+  }
+
+  func activityViewController(_ activityViewController: UIActivityViewController,
+                              subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
+    title
   }
 }
