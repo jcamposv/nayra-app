@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { usePathname } from "expo-router";
+import { Platform } from "react-native";
 
 import { invalidateConfirmations } from "@/lib/studio/confirm";
 
@@ -16,8 +17,8 @@ export function StudioRouteProvider({ children }: { children: ReactNode }) {
     setRoute({ active, departures: route.departures + (active ? 0 : 1) });
   }
   useLayoutEffect(() => {
-    if (!active) invalidateConfirmations();
-  }, [active]);
+    if (!active || Platform.OS === "ios") invalidateConfirmations();
+  }, [active, path]);
   return <StudioRoute.Provider value={route}>{children}</StudioRoute.Provider>;
 }
 

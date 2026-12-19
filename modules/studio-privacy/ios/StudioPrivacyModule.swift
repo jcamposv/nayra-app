@@ -6,6 +6,12 @@ public class StudioPrivacyModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("StudioPrivacy")
+    AsyncFunction("dismissConfirmation") {
+      MainActor.assumeIsolated {
+        if let alert = self.studio?.alert, alert.confirmation { alert.finish(false) }
+      }
+    }.runOnQueue(.main)
+
     AsyncFunction("shareCode") { (message: String) in
       MainActor.assumeIsolated {
         self.studio?.shareCode(message)

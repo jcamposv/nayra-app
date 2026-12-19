@@ -1,5 +1,5 @@
-import { AppState, Platform } from "react-native";
-import { studioAlert } from "@/lib/studio/studio-alert";
+import { AppState, Linking, Platform } from "react-native";
+import { dismissStudioConfirmation, studioAlert } from "@/lib/studio/studio-alert";
 
 // Una alerta del sistema puede sobrevivir a la pantalla que la abrió.
 // Cada permiso sólo dura hasta el siguiente bloqueo o cambio de sesión.
@@ -8,14 +8,18 @@ let interruption = 0;
 
 export function invalidateConfirmations() {
   interruption += 1;
+  dismissStudioConfirmation();
 }
 
 export function allowConfirmations(sessionCurrent: () => boolean) {
   permission = sessionCurrent;
+  // Un enlace puede apuntar a la misma ruta sin desactivar la escena.
+  const link = Platform.OS === "ios" ? Linking.addEventListener("url", invalidateConfirmations) : null;
   const subscription = AppState.addEventListener("change", (state) => {
     if (state !== "active") invalidateConfirmations();
   });
   return () => {
+    link?.remove();
     subscription.remove();
     if (permission === sessionCurrent) permission = null;
     invalidateConfirmations();

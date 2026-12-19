@@ -32,6 +32,14 @@ export const AppState = {
   },
 };
 export const Platform = { OS: "android" };
+const links = new Set<() => void>();
+export const Linking = {
+  addEventListener(_event: "url", listener: () => void) {
+    links.add(listener);
+    return { remove() { links.delete(listener); } };
+  },
+  open() { links.forEach((listener) => listener()); },
+};
 export const Alert = {
   alert(_title: string, _message: string, buttons: { onPress: () => void }[]) {
     device.accept = buttons[1].onPress;

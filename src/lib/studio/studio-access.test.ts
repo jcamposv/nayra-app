@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement, useLayoutEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { StudioResumeEvent } from "./privacy-view.tsx";
-import { device } from "../../../scripts/test/studio-runtime.ts";
+import { device, Linking, Platform } from "../../../scripts/test/studio-runtime.ts";
 
 const { StudioRouteProvider } = await import("./studio-route.tsx");
 const { useBiometricLock } = await import("./use-biometric-lock.ts");
@@ -70,6 +70,30 @@ test("client mode without biometrics returns unlocked", async (t) => {
   await studio.go("/access");
   await studio.go("/studio/settings");
   assert.deepEqual(studio.commits, [false]);
+});
+
+test("iOS discards pending confirmations on studio navigation and warm links", async (t) => {
+  Platform.OS = "ios";
+  t.after(() => { Platform.OS = "android"; });
+  const studio = await openStudio(false);
+  t.after(studio.close);
+  let requests = 0;
+  function ask() {
+    confirmAction({
+      title: "Delete", message: "", confirm: "OK", cancel: "Cancel",
+      onConfirm: () => { requests++; },
+    });
+    return device.accept;
+  }
+  const previous = ask();
+  await studio.go("/studio");
+  previous();
+  const sameRoute = ask();
+  Linking.open();
+  sameRoute();
+  assert.equal(requests, 0);
+  ask()();
+  assert.equal(requests, 1);
 });
 
 test("native confirmation cannot run after lock, unlock or session expiry", async (t) => {

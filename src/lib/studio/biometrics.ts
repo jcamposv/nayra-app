@@ -36,6 +36,10 @@ export async function setBiometricsEnabled(enabled: boolean): Promise<void> {
 }
 
 export async function authenticate(): Promise<boolean> {
+  // Al recrear la actividad se monta otro bloqueo, pero Expo puede seguir
+  // esperando al aviso anterior y rechazar hasta los reintentos. Cancelar
+  // esa solicitud nativa antes de vincular el aviso a la actividad actual.
+  if (Platform.OS === "android") await LocalAuthentication.cancelAuthenticate();
   const result = await LocalAuthentication.authenticateAsync({
     promptMessage: i18n.t("studio.lock.prompt"),
     cancelLabel: i18n.t("studio.common.cancel"),

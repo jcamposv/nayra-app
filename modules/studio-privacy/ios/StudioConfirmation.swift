@@ -7,7 +7,7 @@ import UIKit
 final class StudioAlert {
   private let window: UIWindow
   private let promise: Promise
-  private let confirmation: Bool
+  let confirmation: Bool
   var visible: Bool { !window.isHidden }
 
   init(scene: UIWindowScene, title: String, message: String, accept: String,
