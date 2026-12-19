@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react-native";
@@ -8,6 +8,7 @@ import { createDownloadCode, type CreatedDownloadCode } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Chip, IconButton, Notice, ScreenHeader, Section, Segmented, ToggleRow } from "@/components/studio/ui";
 import { formatDate } from "@/lib/studio/format";
+import { shareCode } from "@/lib/studio/share-code";
 import { useErrorText } from "@/lib/studio/use-resource";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
@@ -82,9 +83,7 @@ export default function StudioNewCodeScreen() {
             {created.noticeHeld ? <Notice text={t("studio.codes.noticeHeld")} /> : null}
             <Button
               label={t("studio.codes.shareCode")}
-              onPress={() =>
-                void Share.share({ message: t("studio.codes.shareMessage", { code: created.code }) })
-              }
+              onPress={() => void shareCode(t("studio.codes.shareMessage", { code: created.code }))}
             />
             <Button label={t("studio.common.done")} variant="ghost" onPress={close} />
           </View>

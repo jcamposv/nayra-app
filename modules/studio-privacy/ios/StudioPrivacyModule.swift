@@ -6,6 +6,12 @@ public class StudioPrivacyModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("StudioPrivacy")
+    AsyncFunction("shareCode") { (message: String) in
+      MainActor.assumeIsolated {
+        self.studio?.shareCode(message)
+      }
+    }.runOnQueue(.main)
+
     AsyncFunction("alert") { (title: String, message: String, accept: String, cancel: String?,
                               destructive: Bool, promise: Promise) in
       MainActor.assumeIsolated {
@@ -26,6 +32,7 @@ public class StudioPrivacyModule: Module {
         view.updateVisibility()
       }
       Prop("contentVisible") { (view: StudioPrivacyView, value: Bool) in view.contentVisible = value }
+      Prop("retryLabel") { (view: StudioPrivacyView, label: String) in view.retryLabel = label }
       Events("onResume")
       Prop("armed") { (view: StudioPrivacyView, value: Bool) in view.armed = value }
       Prop("acknowledgedCycle") { (view: StudioPrivacyView, cycle: Int) in view.acknowledge(cycle) }
@@ -37,8 +44,12 @@ final class StudioPrivacyView: ExpoView {
   let onResume = EventDispatcher()
   var armed = false
   var contentVisible = false
+  var retryLabel = ""
   var alert: StudioAlert?
+  private var shareWindow: UIWindow?
   private var deadline: DispatchWorkItem?
+  private var acknowledged = false
+  private var retryButton: UIButton?
   private var cover: UIWindow?
   private var cycle = 0
   private var backgroundAt: ContinuousClock.Instant?
@@ -55,20 +66,51 @@ final class StudioPrivacyView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if window == nil || (cover != nil && window?.windowScene !== cover?.windowScene) {
-      // La vista contiene el navegador completo. Cuando se separa de la
-      // escena sólo puede quedar su ventana de alerta, que retiramos primero.
+      closeShare()
       alert?.finish(false)
       alert = nil
       removeCover()
       awaitingResume = false
-      backgroundAt = nil
     }
+  }
+
+  // Ventana propia, como la alerta. Incluso el popover queda fuera de la
+  // ventana principal y podemos ocultarlo sin cerrar paneles de terceros.
+  func shareCode(_ message: String) {
+    guard let scene = window?.windowScene, scene.activationState == .foregroundActive,
+      contentVisible, !awaitingResume, cover == nil, shareWindow == nil else { return }
+    let panel = UIWindow(windowScene: scene)
+    let host = UIViewController()
+    panel.rootViewController = host
+    panel.windowLevel = .alert
+    shareWindow = panel
+    panel.isHidden = false
+
+    let sheet = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+    if let popover = sheet.popoverPresentationController {
+      popover.sourceView = host.view
+      popover.sourceRect = host.view.bounds
+      popover.permittedArrowDirections = []
+    }
+    sheet.completionWithItemsHandler = { [weak self, weak panel] _, _, _, _ in
+      guard let self, self.shareWindow === panel else { return }
+      self.closeShare()
+    }
+    host.present(sheet, animated: true)
+  }
+
+  private func closeShare() {
+    shareWindow?.isHidden = true
+    shareWindow?.windowScene = nil
+    shareWindow = nil
   }
 
   @objc private func willDeactivate(_ notification: Notification) {
     guard let window, notification.object as? UIScene === window.windowScene else { return }
     deadline?.cancel()
     deadline = nil
+    retryButton?.isHidden = true
+    acknowledged = false
     cycle += 1
     awaitingResume = true
     alert?.setVisible(false)
@@ -77,26 +119,67 @@ final class StudioPrivacyView: ExpoView {
     // Cubrir también la transición del navegador sin robarle el foco.
     let shield = UIWindow(windowScene: scene)
     shield.windowLevel = .alert + 2
-    shield.rootViewController = UIViewController()
+    let host = UIViewController()
+    shield.rootViewController = host
+    var config = UIButton.Configuration.filled()
+    config.title = retryLabel
+    config.buttonSize = .large
+    let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+      guard let self, !self.awaitingResume, self.cover != nil else { return }
+      // Otro ciclo exige una prop nueva aunque se perdiera sólo el acuse.
+      self.cycle += 1
+      self.requestResume()
+    })
+    button.isHidden = true
+    button.translatesAutoresizingMaskIntoConstraints = false
+    host.view.addSubview(button)
+    NSLayoutConstraint.activate([
+      button.centerXAnchor.constraint(equalTo: host.view.centerXAnchor),
+      button.centerYAnchor.constraint(equalTo: host.view.centerYAnchor),
+    ])
+    retryButton = button
     shield.backgroundColor = .white
     shield.accessibilityViewIsModal = true
     shield.isHidden = false
     cover = shield
+    // En iPad la transición de la escena puede fundir cada ventana por
+    // separado. Ocultar también el código detrás de la cubierta.
+    updateVisibility()
   }
 
   @objc private func didEnterBackground(_ notification: Notification) {
     guard let window, notification.object as? UIScene === window.windowScene,
       awaitingResume else { return }
     if backgroundAt == nil { backgroundAt = ContinuousClock.now }
+    if cover != nil { closeShare() }
   }
 
   @objc private func didActivate(_ notification: Notification) {
     guard let window, notification.object as? UIScene === window.windowScene,
       awaitingResume else { return }
     awaitingResume = false
-    if cover == nil { updateVisibility() }
+    requestResume()
+  }
+
+  private func requestResume() {
+    acknowledged = false
+    retryButton?.isHidden = true
+    if cover != nil {
+      // El plazo también cubre un evento o un acuse perdido en el puente.
+      let timeout = DispatchWorkItem { [weak self, cycle] in
+        guard let self, self.cycle == cycle, !self.awaitingResume, self.cover != nil else { return }
+        self.updateVisibility()
+        self.finishResume(cycle)
+        self.retryButton?.isHidden = false
+      }
+      deadline = timeout
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: timeout)
+    } else {
+      updateVisibility()
+    }
+    // Conservar el inicio de la ausencia hasta que el estudio esté seguro.
     let away = backgroundAt.map { $0.duration(to: ContinuousClock.now) } ?? .zero
-    backgroundAt = nil
+    if cover == nil { backgroundAt = nil }
     let milliseconds = Double(away.components.seconds) * 1000
       + Double(away.components.attoseconds) / 1e15
     onResume(["cycle": cycle, "awayMs": milliseconds])
@@ -105,31 +188,26 @@ final class StudioPrivacyView: ExpoView {
   func updateVisibility() {
     // El Stack y los selectores están dentro de esta misma vista. Nunca
     // cerramos una cadena de presentaciones ajena al estudio.
-    isHidden = !contentVisible
+    isHidden = !contentVisible || cover != nil
+    if !contentVisible { closeShare() }
+    shareWindow?.isHidden = isHidden
     alert?.setVisible(contentVisible && cover == nil && !awaitingResume)
   }
 
-  func acknowledge(_ acknowledged: Int) {
-    guard acknowledged == cycle, !awaitingResume, cover != nil, deadline == nil else { return }
-    // Esperar a que Fabric aplique las propiedades del mismo ciclo. Si una
-    // transición se atasca, restablecer el árbol protegido antes de ceder.
-    let retry = DispatchWorkItem { [weak self] in
-      self?.finishResume(acknowledged, restore: true)
-    }
-    deadline = retry
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: retry)
+  func acknowledge(_ value: Int) {
+    guard value == cycle, !awaitingResume, cover != nil else { return }
+    acknowledged = true
+    // Esperar a que Fabric aplique las propiedades del mismo ciclo.
     DispatchQueue.main.async { [weak self] in
-      self?.finishResume(acknowledged, restore: false)
+      self?.finishResume(value)
     }
   }
 
-  private func finishResume(_ acknowledged: Int, restore: Bool) {
-    guard cycle == acknowledged, !awaitingResume, let cover else { return }
-    if restore { updateVisibility() }
-    // Las dos superficies son nuestras. El navegador vuelve autorizado o
-    // comprobamos que ni él ni la alerta puedan verse, incluso sin raíz.
+  private func finishResume(_ value: Int) {
+    guard cycle == value, acknowledged, !awaitingResume, let cover else { return }
     let authorized = contentVisible && window?.windowScene === cover.windowScene
-    guard authorized || (isHidden && alert?.visible != true) else { return }
+    guard shareWindow?.isHidden != false, backgroundAt == nil || shareWindow == nil else { return }
+    guard authorized || (!contentVisible && isHidden && alert?.visible != true) else { return }
     removeCover()
     updateVisibility()
   }
@@ -137,6 +215,8 @@ final class StudioPrivacyView: ExpoView {
   private func removeCover() {
     deadline?.cancel()
     deadline = nil
+    backgroundAt = nil
+    retryButton = nil
     cover?.isHidden = true
     cover?.windowScene = nil
     cover = nil
