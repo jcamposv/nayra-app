@@ -247,7 +247,10 @@ describe("plan", () => {
     const keys = ["es", "en", "pt-BR"].map((locale) => {
       const url = new URL(`../../locales/${locale}/translation.json`, import.meta.url);
       const plan = JSON.parse(readFileSync(url, "utf8")).studio.plan as Record<string, string>;
-      for (const value of Object.values(plan)) assert.ok(value.trim().length > 0);
+      for (const value of Object.values(plan)) {
+        assert.ok(value.trim().length > 0);
+        assert.doesNotMatch(value, /\b(?:Gratis|Starter|Esencial|Essencial|Estudio|Estúdio|Negocio|Negócio|carrete|Costa Rica)\b/iu, locale);
+      }
       return Object.keys(plan).sort().join(",");
     });
     assert.equal(keys[0], "body,recheck,title,upgrade");
