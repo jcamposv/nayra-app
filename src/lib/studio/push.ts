@@ -8,7 +8,7 @@ import * as SecureStore from "expo-secure-store";
 import { registerDevice, StudioApiError, unregisterDevice } from "@/api/studio";
 import i18n from "@/lib/i18n";
 import { registerWithLocaleFallback } from "@/lib/studio/device-locale";
-import { isEmailUnverifiedDeviceError } from "@/lib/studio/errors";
+import { isDeviceEmailUnverifiedError } from "@/lib/studio/errors";
 
 /**
  * Avisos push del fotógrafo (Expo). El permiso NO se pide al arrancar: se
@@ -103,7 +103,12 @@ export type SyncResult = "registered" | "skipped" | "token_in_use" | "email_unve
 /** Registra el token si ya hay permiso. No pide nada. */
 export async function syncPushDevice(): Promise<SyncResult> {
   const status = await getPushStatus();
-  if (status !== "granted" && status !== "token_in_use" && status !== "failed") return "skipped";
+  if (
+    status !== "granted" &&
+    status !== "token_in_use" &&
+    status !== "email_unverified" &&
+    status !== "failed"
+  ) return "skipped";
   await ensureChannel();
   let token: string;
   try {
@@ -132,7 +137,7 @@ export async function syncPushDevice(): Promise<SyncResult> {
       lastProblem = "token_in_use";
       return "token_in_use";
     }
-    if (isEmailUnverifiedDeviceError(cause)) {
+    if (isDeviceEmailUnverifiedError(cause)) {
       lastProblem = "email_unverified";
       return "email_unverified";
     }

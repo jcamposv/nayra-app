@@ -10,6 +10,7 @@ export type StudioErrorCode =
   | "forbidden"
   | "no_studio"
   | "email_unverified"
+  | "device_email_unverified"
   | "mfa_required"
   | "plan_required"
   | "module_disabled"
@@ -49,9 +50,9 @@ export function errorMessageKey(code: string, reason?: string | null): string {
 }
 
 /** Error que bloquea únicamente el registro del dispositivo de avisos. */
-export function isEmailUnverifiedDeviceError(error: unknown): boolean {
+export function isDeviceEmailUnverifiedError(error: unknown): boolean {
   const candidate = (error ?? {}) as { status?: unknown; code?: unknown };
-  return candidate.status === 403 && candidate.code === "email_unverified";
+  return candidate.status === 403 && candidate.code === "device_email_unverified";
 }
 
 /** Espera antes de reintentar un 429: `Retry-After` acotado a 1–10 s. */

@@ -287,7 +287,7 @@
       "deniedTitle": "Os avisos estão desativados",
       "deniedHint": "Ative-os nos ajustes do celular.",
       "tokenInUse": "Este celular recebe os avisos de outra conta Nayra. Saia dessa conta para recebê-los aqui.",
-      "emailUnverified": "Confirme seu e-mail para ativar os avisos",
+      "emailUnverified": "Confirme seu e-mail para ativar os avisos. Confira sua caixa de entrada e abra o link de confirmação.",
       "unavailable": "Os avisos no Android ainda não estão disponíveis nesta versão do app. Chegarão em uma atualização.",
       "failedTitle": "Não foi possível ativar os avisos",
       "failedHint": "Não conseguimos registrar este celular para receber avisos. Confira sua conexão e toque para tentar de novo."

@@ -10,7 +10,7 @@ import {
   supportsPartialEdit,
 } from "./appointment-patch.ts";
 import { createChunkedStorage, CHUNK_SIZE, safeKey } from "./chunked-storage.ts";
-import { errorMessageKey, isEmailUnverifiedDeviceError, retryDelayMs } from "./errors.ts";
+import { errorMessageKey, isDeviceEmailUnverifiedError, retryDelayMs } from "./errors.ts";
 import { centsToInput, parseAmountToCents } from "./money.ts";
 import { routeForNotification } from "./notification-route.ts";
 import { allowedWithoutApp, appIncluded, canLinkToBilling } from "./plan.ts";
@@ -220,10 +220,10 @@ describe("errores", () => {
     assert.equal(retryDelayMs("0"), 1000);
   });
 
-  it("mapea solo el 403 email_unverified del registro de avisos", () => {
-    assert.equal(isEmailUnverifiedDeviceError({ status: 403, code: "email_unverified" }), true);
-    assert.equal(isEmailUnverifiedDeviceError({ status: 401, code: "email_unverified" }), false);
-    assert.equal(isEmailUnverifiedDeviceError({ status: 403, code: "server_error" }), false);
+  it("mapea solo el 403 device_email_unverified del registro de avisos", () => {
+    assert.equal(isDeviceEmailUnverifiedError({ status: 403, code: "device_email_unverified" }), true);
+    assert.equal(isDeviceEmailUnverifiedError({ status: 401, code: "device_email_unverified" }), false);
+    assert.equal(isDeviceEmailUnverifiedError({ status: 403, code: "email_unverified" }), false);
   });
 });
 

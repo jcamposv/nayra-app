@@ -49,6 +49,8 @@ function makeWorld() {
     recoverRoute: true,
     /** El servidor responde `plan_required` también a `/me` de una cuenta Gratis. */
     planGatesMe: false,
+    /** El registro de avisos requiere verificar el correo, sin bloquear la app. */
+    deviceEmailUnverified: false,
     /** Nivel con el que Auth deja la sesión tras un código correcto. */
     verifiedAal: 2 as 1 | 2,
     /** Un refresco que no responde (auth-js reintentando sin red). */
@@ -119,6 +121,9 @@ function makeWorld() {
       if (pending) return json(403, { error: "mfa_required" });
       if (session.account.free && (path !== "/me" || world.planGatesMe)) {
         return json(403, { error: "plan_required" });
+      }
+      if (path === "/devices" && world.deviceEmailUnverified) {
+        return json(403, { error: "device_email_unverified" });
       }
       return path === "/me"
         ? json(200, { modules: { app: !session.account.free } })
@@ -267,6 +272,20 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const paths = (world: World) => world.sent.map((line) => line.split(" ").slice(0, 2).join(" "));
 
 describe("entrar al estudio", () => {
+  it("device_email_unverified en /devices no bloquea y llega al llamador del registro", async () => {
+    const world = makeWorld();
+    world.deviceEmailUnverified = true;
+    const app = openApp(world);
+    await app.signIn(account("ana"));
+
+    await assert.rejects(
+      app.transport.request("/devices", { method: "POST", body: { expoPushToken: "token" } }),
+      (cause) => code(cause) === "device_email_unverified",
+    );
+    assert.equal(app.state.blocked, 0);
+    assert.ok(paths(world).includes("POST /devices"));
+  });
+
   it("sin verificación se entra como siempre: una petición, con su token y sin refrescos", async () => {
     const world = makeWorld();
     const app = openApp(world);
