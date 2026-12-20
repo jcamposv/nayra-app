@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import i18n from "i18next";
+import i18n, { init, t as translate } from "i18next";
 import { I18nextProvider } from "react-i18next";
 
 import en from "../../locales/en/translation.json" with { type: "json" };
@@ -29,7 +29,7 @@ const notices = {
 for (const [locale, notice] of Object.entries(notices)) {
   test(`Ajustes muestra el aviso de correo sin verificar y lo quita tras registrar el dispositivo (${locale})`, async (t) => {
     storage.clear();
-    await i18n.init({ lng: locale, fallbackLng: "es", resources });
+    await init({ lng: locale, fallbackLng: "es", resources });
     let emailVerified = false;
     const registrations: { expoPushToken: string; installationId: string; locale: string }[] = [];
     t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
@@ -84,6 +84,6 @@ for (const [locale, notice] of Object.entries(notices)) {
 
     await act(async () => device.appState("active"));
     assert.equal(alerts().length, 0);
-    assert.ok(root.root.findAllByType(Text).some((label) => label.props.children === i18n.t("studio.push.on")));
+    assert.ok(root.root.findAllByType(Text).some((label) => label.props.children === translate("studio.push.on")));
   });
 }
