@@ -44,6 +44,9 @@ function PushInvite() {
       if (status === "token_in_use") {
         setProblem(t("studio.push.tokenInUse"));
         setVisible(true);
+      } else if (status === "email_unverified") {
+        setProblem(t("studio.push.emailUnverified"));
+        setVisible(true);
       } else if (status === "failed") {
         setProblem(t("studio.push.failedHint"));
         setVisible(true);
@@ -80,6 +83,7 @@ function PushInvite() {
             enablePush()
               .then((status) => {
                 if (status === "token_in_use") setProblem(t("studio.push.tokenInUse"));
+                else if (status === "email_unverified") setProblem(t("studio.push.emailUnverified"));
                 else if (status === "failed") setProblem(t("studio.push.failedHint"));
                 else if (status === "unavailable") setProblem(t("studio.push.unavailable"));
                 else setVisible(false);
