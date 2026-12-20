@@ -240,8 +240,8 @@
       "retry": "Ya lo hice, reintentar"
     },
     "plan": {
-      "title": "Disponible desde Esencial",
-      "body": "Tu plan actual no incluye la app para fotógrafos. Está en la prueba y en los planes Esencial, Estudio y Negocio.",
+      "title": "La app requiere un plan compatible",
+      "body": "Tu plan actual no incluye la app para fotógrafos.",
       "upgrade": "Mejorar mi plan",
       "recheck": "Ya mejoré mi plan"
     },
