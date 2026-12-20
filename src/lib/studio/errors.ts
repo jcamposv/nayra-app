@@ -48,6 +48,12 @@ export function errorMessageKey(code: string, reason?: string | null): string {
   return CODES[code] ?? "errors.generic";
 }
 
+/** Error que bloquea únicamente el registro del dispositivo de avisos. */
+export function isEmailUnverifiedDeviceError(error: unknown): boolean {
+  const candidate = (error ?? {}) as { status?: unknown; code?: unknown };
+  return candidate.status === 403 && candidate.code === "email_unverified";
+}
+
 /** Espera antes de reintentar un 429: `Retry-After` acotado a 1–10 s. */
 export function retryDelayMs(retryAfter: string | null): number {
   const seconds = retryAfter ? Number(retryAfter) : NaN;

@@ -8,6 +8,7 @@ import * as SecureStore from "expo-secure-store";
 import { registerDevice, StudioApiError, unregisterDevice } from "@/api/studio";
 import i18n from "@/lib/i18n";
 import { registerWithLocaleFallback } from "@/lib/studio/device-locale";
+import { isEmailUnverifiedDeviceError } from "@/lib/studio/errors";
 
 /**
  * Avisos push del fotógrafo (Expo). El permiso NO se pide al arrancar: se
@@ -51,9 +52,10 @@ export type PushStatus =
   | "unsupported"
   | "unavailable"
   | "token_in_use"
+  | "email_unverified"
   | "failed";
 
-let lastProblem: "token_in_use" | "failed" | null = null;
+let lastProblem: "token_in_use" | "email_unverified" | "failed" | null = null;
 
 function androidPushConfigured(): boolean {
   const extra = Constants.expoConfig?.extra as { androidPushConfigured?: boolean } | undefined;
@@ -96,7 +98,7 @@ async function installationId(): Promise<string> {
   return created;
 }
 
-export type SyncResult = "registered" | "skipped" | "token_in_use" | "failed";
+export type SyncResult = "registered" | "skipped" | "token_in_use" | "email_unverified" | "failed";
 
 /** Registra el token si ya hay permiso. No pide nada. */
 export async function syncPushDevice(): Promise<SyncResult> {
@@ -129,6 +131,10 @@ export async function syncPushDevice(): Promise<SyncResult> {
       console.warn("El token de push pertenece a otra cuenta");
       lastProblem = "token_in_use";
       return "token_in_use";
+    }
+    if (isEmailUnverifiedDeviceError(cause)) {
+      lastProblem = "email_unverified";
+      return "email_unverified";
     }
     throw cause;
   }

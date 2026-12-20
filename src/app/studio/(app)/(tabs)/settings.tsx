@@ -166,6 +166,8 @@ export default function StudioSettingsScreen() {
       />
     ) : pushStatus === "token_in_use" ? (
       <Notice text={t("studio.push.tokenInUse")} />
+    ) : pushStatus === "email_unverified" ? (
+      <Notice text={t("studio.push.emailUnverified")} />
     ) : pushStatus === "unavailable" ? (
       <Notice text={t("studio.push.unavailable")} />
     ) : pushStatus === "failed" ? (
