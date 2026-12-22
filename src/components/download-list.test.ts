@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import type { FlatList, View as NativeView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { AccessibilityInfo } from "../../scripts/test/download-grid-runtime.ts";
+import { AccessibilityInfo, Platform } from "../../scripts/test/download-grid-runtime.ts";
 
 const { DownloadList } = await import("./download-list.tsx");
 const { DeliveryTile, SelectableTile } = await import("./download-photo-tile.tsx");
@@ -21,7 +21,7 @@ const tileStyle = { width: 114 };
 const listProps = {
   listRef: { current: null }, items, header, footer, tileWidth: tileStyle.width,
   renderItem: () => null, contentContainerStyle: { maxWidth: 390 },
-  onViewableItemsChanged: () => {}, onContentSizeChange: () => {},
+  onViewableItemsChanged: () => {}, onContentSizeChange: () => {}, onScrollBeginDrag: () => {},
 };
 type Measure = (x: number, y: number, width: number, height: number) => void;
 
@@ -150,7 +150,7 @@ function mockFrames(context: import("node:test").TestContext) {
   };
 }
 
-test("se desplaza una vez por resultado aunque cambie el alto o se cierre la hoja de compartir", async (context) => {
+test("corrige el salto al pie si el primer cambio de tamaño llega después del frame", async (context) => {
   const runFrame = mockFrames(context);
   const scrollToEnd = context.mock.fn();
   const list = { current: { scrollToEnd } as unknown as FlatList<Photo> };
@@ -158,15 +158,16 @@ test("se desplaza una vez por resultado aunque cambie el alto o se cierre la hoj
   function Result({ batch, sharing, error = null }: {
     batch: SaveOutcome | null; sharing?: boolean; error?: string | null;
   }) {
-    const onContent = useDownloadResultScroll(list, batch, false, error);
-    return createElement("TestList", { testID: "test-list", onContent, sharing });
+    const events = useDownloadResultScroll(list, batch, false, error);
+    return createElement("TestList", { testID: "test-list", sharing, ...events });
   }
   let root!: ReactTestRenderer;
   await act(async () => {
     root = create(createElement(Result, { batch: null }));
   });
   try {
-    const resize = () => root.root.findByProps({ testID: "test-list" }).props.onContent();
+    const events = () => root.root.findByProps({ testID: "test-list" }).props;
+    const resize = () => events().onContentSizeChange();
     resize();
     runFrame();
     assert.equal(scrollToEnd.mock.callCount(), 0);
@@ -183,12 +184,25 @@ test("se desplaza una vez por resultado aunque cambie el alto o se cierre la hoj
     await act(async () => root.update(createElement(Result, { batch: { ...result } })));
     runFrame();
     assert.equal(scrollToEnd.mock.callCount(), 2);
-    await act(async () => root.update(createElement(Result, { batch: result, error: "No se pudo compartir" })));
+    // Fabric puede entregar el nuevo tamaño después del frame de respaldo.
+    resize();
     runFrame();
     assert.equal(scrollToEnd.mock.callCount(), 3);
-    await act(async () => root.update(createElement(Result, { batch: result, sharing: true })));
+    resize();
     runFrame();
     assert.equal(scrollToEnd.mock.callCount(), 3);
+    await act(async () => root.update(createElement(Result, { batch: { ...result }, error: "No se pudo compartir" })));
+    runFrame();
+    assert.equal(scrollToEnd.mock.callCount(), 4);
+    const lastBatch = { ...result };
+    await act(async () => root.update(createElement(Result, { batch: lastBatch })));
+    runFrame();
+    assert.equal(scrollToEnd.mock.callCount(), 5);
+    events().onScrollBeginDrag();
+    await act(async () => root.update(createElement(Result, { batch: lastBatch, sharing: true })));
+    resize();
+    runFrame();
+    assert.equal(scrollToEnd.mock.callCount(), 5);
   } finally {
     await act(async () => root.unmount());
   }
@@ -272,8 +286,35 @@ test("en iPad comparte una sola vez sin ancla si se desmonta la tarjeta antes de
   });
   root.root.findByProps({ accessibilityLabel: "download.share.photo 7" }).props.onPress();
   await act(async () => root.unmount());
+  assert.equal(onShare.mock.callCount(), 0);
   runFrame();
-  reportButton(200, 240, 44, 44);
   assert.equal(onShare.mock.callCount(), 1);
   assert.deepEqual(onShare.mock.calls[0].arguments, [photo, 6, undefined]);
+  reportButton(200, 240, 44, 44);
+  runFrame();
+  assert.equal(onShare.mock.callCount(), 1);
 });
+
+
+for (const [name, os] of [["iPhone", "ios"], ["Android", "android"]]) {
+  test(`comparte sin ancla en ${name} aunque falte el contenedor`, async (context) => {
+    const original = { ...Platform };
+    const onShare = context.mock.fn(async () => {});
+    let root: ReactTestRenderer | undefined;
+    try {
+      Object.assign(Platform, { OS: os, isPad: false });
+      await act(async () => {
+        root = create(createElement(DeliveryTile, {
+          item: photo, index: 6, tileStyle, disabled: false, sharing: false,
+          container: { current: null }, onOpen: async () => {}, onShare,
+        }));
+      });
+      root!.root.findByProps({ accessibilityLabel: "download.share.photo 7" }).props.onPress();
+      assert.equal(onShare.mock.callCount(), 1);
+      assert.deepEqual(onShare.mock.calls[0].arguments, [photo, 6]);
+    } finally {
+      await act(async () => root?.unmount());
+      Object.assign(Platform, original);
+    }
+  });
+}

@@ -99,6 +99,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     urlsRef.current = urls;
   }, [urls]);
   const pending = useRef<Set<string>>(new Set());
+  const inFlight = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tokenRef = useRef<string | null>(null);
 
@@ -214,11 +215,14 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   );
 
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async function flush() {
     const token = tokenRef.current;
-    const ids = [...pending.current].reverse();
-    pending.current.clear();
+    const active = inFlight.current;
+    const queued = [...pending.current].filter((id) => !active.has(id));
+    const ids = queued.slice(-BATCH_MAX).reverse();
+    for (const id of queued) pending.current.delete(id);
     if (!token || ids.length === 0) return;
+    for (const id of ids) active.add(id);
     const merge = (
       entries: { id: string; url: string; expiresAt: string; code?: string }[],
     ) => {
@@ -267,19 +271,32 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         void expire();
       }
       // Cualquier otro fallo se reintenta solo en el próximo scroll.
+    } finally {
+      for (const id of ids) active.delete(id);
+      // Un fallo de imagen puede pedir otra URL mientras se termina el lote.
+      if (timer.current === null && ids.some((id) => pending.current.has(id))) void flush();
     }
   }, [expire]);
+
+  const scheduleFlush = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void flush();
+    }, BATCH_DELAY_MS);
+  }, [flush]);
 
   const ensureUrls = useCallback(
     (ids: string[]) => {
       const deadline = Date.now() + RENEW_MARGIN_MS;
-      const needed = ids.filter((id) => !(urlsRef.current[id]?.expiresAt > deadline));
+      const needed = ids.filter((id) =>
+        !inFlight.current.has(id) && !(urlsRef.current[id]?.expiresAt > deadline),
+      );
       if (needed.length === 0) return;
       queueThumbnailIds(pending.current, needed, BATCH_MAX);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), BATCH_DELAY_MS);
+      scheduleFlush();
     },
-    [flush],
+    [scheduleFlush],
   );
 
   const markStale = useCallback(
@@ -291,15 +308,19 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         return next;
       });
       queueThumbnailIds(pending.current, [id], BATCH_MAX);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), BATCH_DELAY_MS);
+      scheduleFlush();
     },
-    [flush],
+    [scheduleFlush],
   );
 
   useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
+    () => {
+      const queued = pending.current;
+      return () => {
+        if (timer.current !== null) clearTimeout(timer.current);
+        timer.current = null;
+        queued.clear();
+      };
     },
     [],
   );

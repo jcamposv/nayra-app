@@ -148,10 +148,14 @@ const ShareButton = memo(function ShareButton({
   const button = useRef<View>(null);
 
   function onPress() {
-    const buttonView = button.current;
+    if (Platform.OS !== "ios" || !Platform.isPad) {
+      void onShare(item, index);
+      return;
+    }
     const containerView = container.current;
     if (!containerView) return;
-    if (Platform.OS !== "ios" || !Platform.isPad || !buttonView) {
+    const buttonView = button.current;
+    if (!buttonView) {
       void onShare(item, index);
       return;
     }

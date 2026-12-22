@@ -16,6 +16,7 @@ export function useDownloadResultScroll(
 ) {
   const frame = useRef<number | null>(null);
   const previous = useRef(NO_RESULT);
+  const awaitingLayout = useRef(false);
 
   const cancelScroll = useCallback(() => {
     if (frame.current === null) return;
@@ -31,10 +32,15 @@ export function useDownloadResultScroll(
     });
   }, [cancelScroll, list]);
 
-  useLayoutEffect(() => () => {
-    previous.current = NO_RESULT;
+  const stopWaiting = useCallback(() => {
+    awaitingLayout.current = false;
     cancelScroll();
   }, [cancelScroll]);
+
+  useLayoutEffect(() => () => {
+    previous.current = NO_RESULT;
+    stopWaiting();
+  }, [stopWaiting]);
 
   useLayoutEffect(() => {
     const last = previous.current;
@@ -42,11 +48,19 @@ export function useDownloadResultScroll(
     const newResult = (batch && batch !== last.batch) || (denied && !last.denied) ||
       (error && error !== last.error);
     // Un aviso nuevo puede ocupar la misma altura. Quitar un aviso no devuelve al pie.
-    if (newResult) scrollAfterLayout();
-    if (!batch && !denied && !error) cancelScroll();
-  }, [batch, denied, error, cancelScroll, scrollAfterLayout]);
+    if (newResult) {
+      awaitingLayout.current = true;
+      scrollAfterLayout();
+    }
+    if (!batch && !denied && !error) stopWaiting();
+  }, [batch, denied, error, stopWaiting, scrollAfterLayout]);
 
-  return useCallback(() => {
-    if (frame.current !== null) scrollAfterLayout();
+  const onContentSizeChange = useCallback(() => {
+    if (!awaitingLayout.current) return;
+    // El primer frame puede llegar antes de que FlatList mida el pie.
+    awaitingLayout.current = false;
+    scrollAfterLayout();
   }, [scrollAfterLayout]);
+
+  return { onContentSizeChange, onScrollBeginDrag: stopWaiting };
 }

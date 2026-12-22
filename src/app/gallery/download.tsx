@@ -308,7 +308,7 @@ export default function DownloadScreen() {
   const ready = items !== null;
   const saving = progress !== null;
   const canShowResult = ready && !saving;
-  const measureList = useDownloadResultScroll(
+  const resultScroll = useDownloadResultScroll(
     list, canShowResult ? batch : null, canShowResult && denied, canShowResult ? error : null,
   );
 
@@ -655,7 +655,7 @@ export default function DownloadScreen() {
         footer={footer}
         renderItem={renderPhoto}
         onViewableItemsChanged={requestVisibleThumbs}
-        onContentSizeChange={measureList}
+        {...resultScroll}
       />
     </SafeAreaView>
   );
