@@ -8,7 +8,6 @@ import {
   TextInput,
   View,
   type ListRenderItem,
-  type ViewToken,
 } from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -27,7 +26,7 @@ import {
   type Downloads,
 } from "@/api/client";
 import { Button } from "@/components/button";
-import { DownloadPhotoGrid } from "@/components/download-photo-grid";
+import { DownloadList } from "@/components/download-list";
 import { DeliveryTile, SelectableTile } from "@/components/download-photo-tile";
 import { ProtectedLine } from "@/components/protected-line";
 import {
@@ -38,7 +37,7 @@ import {
   type PhotoLink,
   type SaveOutcome,
 } from "@/lib/gallery-download";
-import { DOWNLOAD_COLUMNS, downloadTileWidth } from "@/lib/download-photo-layout";
+import { downloadTileWidth, tileSelection } from "@/lib/download-photo-layout";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
 import {
@@ -47,6 +46,8 @@ import {
 } from "@/lib/photo-download-report";
 import { albumName, splitSavable } from "@/lib/save-to-phone";
 import { warnPhotoDelivery } from "@/lib/photo-delivery-log";
+import { useDownloadResultScroll } from "@/lib/use-download-result-scroll";
+import { useDownloadThumbnails } from "@/lib/use-download-thumbnails";
 import { usePhotoDelivery } from "@/lib/use-photo-delivery";
 import {
   colors,
@@ -79,7 +80,6 @@ function isNeedsSelection(cause: unknown): boolean {
   return cause instanceof ApiError && cause.code === "needs_selection";
 }
 
-const THUMB_PREFETCH_MARGIN = 2 * DOWNLOAD_COLUMNS;
 const EMPTY_ITEMS: DownloadItem[] = [];
 
 type Links = {
@@ -137,7 +137,6 @@ export default function DownloadScreen() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const list = useRef<FlatList<DownloadItem>>(null);
-  const [listContentHeight, setListContentHeight] = useState(0);
   const container = useRef<View>(null);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
@@ -306,18 +305,12 @@ export default function DownloadScreen() {
     ? removeUnavailableRetries(batch, downloadLinks.byPhoto)
     : null, [batch, downloadLinks]);
 
-  useEffect(() => {
-    if (!outcome && !denied && !error) return;
-    if (!items || progress || sharing) return;
-    // The native scroll view clamps this to the bottom of its measured content.
-    // Respond to footer size changes as well as status changes of the same height.
-    const frame = requestAnimationFrame(() => {
-      list.current?.scrollToOffset({ offset: listContentHeight, animated: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [outcome, denied, error, items, progress, sharing, listContentHeight]);
-
-  const measureList = useCallback((_: number, height: number) => setListContentHeight(height), []);
+  const ready = items !== null;
+  const saving = progress !== null;
+  const canShowResult = ready && !saving;
+  const measureList = useDownloadResultScroll(
+    list, canShowResult ? batch : null, canShowResult && denied, canShowResult ? error : null,
+  );
 
   const onRedeem = useCallback(async () => {
     if (!session) return;
@@ -358,20 +351,14 @@ export default function DownloadScreen() {
   const getPhotoId = useCallback((item: DownloadItem) =>
     item.photoId ?? (item.code ? photoIdByCode.get(item.code) : undefined),
   [photoIdByCode]);
-  const requestVisibleThumbs = useCallback(({ viewableItems }: {
-    viewableItems: ViewToken<DownloadItem>[];
-  }) => {
-    const indexes = viewableItems.flatMap(({ index }) => index === null ? [] : [index]);
-    if (!items || indexes.length === 0) return;
-    const start = Math.max(0, Math.min(...indexes) - THUMB_PREFETCH_MARGIN);
-    const end = Math.max(...indexes) + THUMB_PREFETCH_MARGIN + 1;
-    const ids = items.slice(start, end).map(getPhotoId).filter((id): id is string => Boolean(id));
-    if (ids.length) ensureUrls(ids);
-  }, [items, ensureUrls, getPhotoId]);
+  const requestVisibleThumbs = useDownloadThumbnails(items ?? EMPTY_ITEMS, getPhotoId, ensureUrls);
 
   const tileWidth = downloadTileWidth(contentWidth);
-
-  const ready = items !== null;
+  const tileStyle = useMemo(() => ({ width: tileWidth }), [tileWidth]);
+  const listStyle = useMemo(() => [
+    { maxWidth: contentWidth },
+    isTablet && !ready && styles.centeredForm,
+  ], [contentWidth, isTablet, ready]);
 
   const { savable, skipped } = useMemo(() => splitSavable(items ?? []), [items]);
   const savableKeys = useMemo(
@@ -379,7 +366,6 @@ export default function DownloadScreen() {
     [savable],
   );
   const pickedItems = useMemo(() => savable.filter((item) => picked.has(downloadPhotoKey(item))), [savable, picked]);
-  const saving = progress !== null;
   const busy = preparingSave || saving || sharing !== null;
 
   const togglePicked = useCallback((key: string) => {
@@ -396,7 +382,7 @@ export default function DownloadScreen() {
     const key = downloadPhotoKey(item);
     const photoId = getPhotoId(item);
     const props = {
-      item, index, width: tileWidth, photoId,
+      item, index, tileStyle, photoId,
       thumb: photoId ? urls[photoId]?.url : undefined,
       disabled: busy,
     };
@@ -404,7 +390,7 @@ export default function DownloadScreen() {
     return selecting ? (
       <SelectableTile
         {...props}
-        selection={!savableKeys.has(key) ? "unavailable" : picked.has(key) ? "checked" : "unchecked"}
+        selection={tileSelection(key, savableKeys, picked)}
         onPick={togglePicked}
       />
     ) : (
@@ -417,7 +403,7 @@ export default function DownloadScreen() {
       />
     );
   }, [
-    getPhotoId, tileWidth, urls, busy, selecting, savableKeys, picked,
+    getPhotoId, tileStyle, urls, busy, selecting, savableKeys, picked,
     togglePicked, sharing, openPhoto, canShare, sharePhoto,
   ]);
 
@@ -660,11 +646,11 @@ export default function DownloadScreen() {
         </Pressable>
       </View>
 
-      <DownloadPhotoGrid
+      <DownloadList
         listRef={list}
         items={items ?? EMPTY_ITEMS}
-        contentWidth={contentWidth}
-        centerForm={isTablet && !ready}
+        tileWidth={tileWidth}
+        contentContainerStyle={listStyle}
         header={header}
         footer={footer}
         renderItem={renderPhoto}
@@ -688,6 +674,7 @@ const styles = StyleSheet.create({
   section: { gap: spacing.lg },
   sectionEnd: { flexGrow: 1, gap: spacing.lg },
   centered: { alignSelf: "center" },
+  centeredForm: { justifyContent: "center" },
   cover: { height: 168, backgroundColor: colors.surface },
   heading: { gap: spacing.sm },
   title: {

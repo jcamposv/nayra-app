@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, type ReactNode, type RefObject } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { Check, ExternalLink, Share2 } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 type TileProps = {
   item: DownloadItem;
   index: number;
-  width: number;
+  tileStyle: StyleProp<ViewStyle>;
   photoId?: string;
   thumb?: string;
   disabled: boolean;
@@ -38,7 +38,7 @@ function Thumbnail({ photoId, thumb, children }: {
       {thumb && photoId ? (
         <Image
           source={{ uri: thumb, cacheKey: photoId }}
-          cachePolicy="disk"
+          cachePolicy="memory-disk"
           contentFit="cover"
           transition={140}
           style={styles.thumbImage}
@@ -59,7 +59,7 @@ function Caption({ label, children }: { label: string; children?: ReactNode }) {
 }
 
 export const SelectableTile = memo(function SelectableTile({
-  item, index, width, photoId, thumb, disabled, selection, onPick,
+  item, index, tileStyle, photoId, thumb, disabled, selection, onPick,
 }: TileProps & {
   selection: "checked" | "unchecked" | "unavailable";
   onPick: (key: string) => void;
@@ -67,16 +67,17 @@ export const SelectableTile = memo(function SelectableTile({
   const { label, accessibilityLabel } = useTileLabels(item, index);
   const checked = selection === "checked";
   const unavailable = selection === "unavailable";
+  const blocked = disabled || unavailable;
   const onPress = useCallback(() => onPick(downloadPhotoKey(item)), [item, onPick]);
 
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled: disabled || unavailable }}
+      accessibilityState={{ checked, disabled: blocked }}
       accessibilityLabel={accessibilityLabel}
-      disabled={disabled || unavailable}
-      onPress={onPress}
-      style={({ pressed }) => [{ width }, pressed && styles.pressed, unavailable && styles.unpickable]}
+      disabled={blocked}
+      onPress={blocked ? undefined : onPress}
+      style={({ pressed }) => [tileStyle, pressed && styles.pressed, unavailable && styles.unpickable]}
     >
       <Thumbnail photoId={photoId} thumb={thumb}>
         {unavailable ? null : (
@@ -93,7 +94,7 @@ export const SelectableTile = memo(function SelectableTile({
 type SharePhoto = (item: DownloadItem, index: number, anchor?: ShareAnchor) => Promise<void>;
 
 export const DeliveryTile = memo(function DeliveryTile({
-  item, index, width, photoId, thumb, disabled, sharing, container, onOpen, onShare,
+  item, index, tileStyle, photoId, thumb, disabled, sharing, container, onOpen, onShare,
 }: TileProps & {
   sharing: boolean;
   container: RefObject<View | null>;
@@ -104,7 +105,7 @@ export const DeliveryTile = memo(function DeliveryTile({
   const onPress = useCallback(() => void onOpen(item), [item, onOpen]);
 
   return (
-    <View style={{ width }}>
+    <View style={tileStyle}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled }}
@@ -149,17 +150,34 @@ const ShareButton = memo(function ShareButton({
   function onPress() {
     const buttonView = button.current;
     const containerView = container.current;
-    if (Platform.OS !== "ios" || !Platform.isPad || !buttonView || !containerView) {
+    if (!containerView) return;
+    if (Platform.OS !== "ios" || !Platform.isPad || !buttonView) {
       void onShare(item, index);
       return;
     }
-    // Keep the scroll offset, then translate from the window to the modal.
+    let shared = false;
+    function share(anchor?: ShareAnchor) {
+      if (shared || container.current !== containerView) return;
+      shared = true;
+      void onShare(item, index, anchor);
+    }
+
+    // Las medidas de la ventana incluyen el desplazamiento. El ancla usa el origen del modal.
     containerView.measureInWindow((left, top) => {
+      if (shared || container.current !== containerView) return;
+      if (button.current !== buttonView) {
+        share();
+        return;
+      }
       buttonView.measureInWindow((x, y, width, height) => {
-        if (button.current !== buttonView || container.current !== containerView) return;
-        void onShare(item, index, { x: x - left, y: y - top, width, height });
+        const anchor = button.current === buttonView && width > 0 && height > 0
+          ? { x: x - left, y: y - top, width, height }
+          : undefined;
+        share(anchor);
       });
     });
+    // La vista puede desaparecer antes de que el nativo devuelva la medida.
+    if (!shared) requestAnimationFrame(() => share());
   }
 
   return (

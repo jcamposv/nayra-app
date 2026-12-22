@@ -1,28 +1,53 @@
-import { useCallback, useState, type ReactElement, type RefObject } from "react";
-import { FlatList, StyleSheet, View, type FlatListProps, type LayoutChangeEvent } from "react-native";
+import { useCallback, useEffect, useState, type ReactElement, type RefObject } from "react";
+import {
+  AccessibilityInfo, FlatList, StyleSheet, View,
+  type FlatListProps, type LayoutChangeEvent, type ListRenderItem, type StyleProp, type ViewStyle,
+} from "react-native";
 
 import type { DownloadItem } from "@/api/client";
 import { downloadPhotoKey } from "@/lib/gallery-download";
-import { DOWNLOAD_COLUMNS, downloadRowLayout, downloadTileWidth } from "@/lib/download-photo-layout";
+import { DOWNLOAD_COLUMNS, downloadRowLayout } from "@/lib/download-photo-layout";
 import { spacing } from "@/lib/theme";
 
-type Props = Pick<FlatListProps<DownloadItem>, "renderItem" | "onViewableItemsChanged" | "onContentSizeChange"> & {
+type Props = Required<Pick<FlatListProps<DownloadItem>, "onContentSizeChange">> & {
+  onViewableItemsChanged: NonNullable<FlatListProps<DownloadItem>["onViewableItemsChanged"]>;
   listRef: RefObject<FlatList<DownloadItem> | null>;
   items: DownloadItem[];
-  contentWidth: number;
-  centerForm: boolean;
+  tileWidth: number;
+  contentContainerStyle: StyleProp<ViewStyle>;
+  renderItem: ListRenderItem<DownloadItem>;
   header: ReactElement;
   footer: ReactElement | null;
 };
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
-export function DownloadPhotoGrid({
-  listRef, items, contentWidth, centerForm, header, footer,
+const INITIAL_ROWS = 5;
+const ACCESSIBLE_INITIAL_ROW_LIMIT = 120;
+
+export function DownloadList({
+  listRef, items, tileWidth, contentContainerStyle, header, footer,
   renderItem, onViewableItemsChanged, onContentSizeChange,
 }: Props) {
   const [headerHeight, setHeaderHeight] = useState(0);
-  const tileWidth = downloadTileWidth(contentWidth);
+  const [screenReader, setScreenReader] = useState(false);
+  useEffect(() => {
+    let useInitialValue = true;
+    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
+      useInitialValue = false;
+      setScreenReader(enabled);
+    });
+    void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
+      if (useInitialValue) setScreenReader(enabled);
+    }, () => {});
+    return () => {
+      useInitialValue = false;
+      subscription.remove();
+    };
+  }, []);
+  const initialRows = screenReader
+    ? Math.min(ACCESSIBLE_INITIAL_ROW_LIMIT, Math.max(INITIAL_ROWS, Math.ceil(items.length / DOWNLOAD_COLUMNS)))
+    : INITIAL_ROWS;
   const measureHeader = useCallback((event: LayoutChangeEvent) => {
     setHeaderHeight(event.nativeEvent.layout.height);
   }, []);
@@ -39,10 +64,10 @@ export function DownloadPhotoGrid({
       numColumns={DOWNLOAD_COLUMNS}
       columnWrapperStyle={styles.row}
       getItemLayout={getItemLayout}
-      // Multi-column FlatLists window whole rows.
-      initialNumToRender={5}
-      maxToRenderPerBatch={5}
-      windowSize={5}
+      // La ventana cuenta filas. Con lector, se mantienen más fotos seguidas disponibles para el foco.
+      initialNumToRender={initialRows}
+      maxToRenderPerBatch={screenReader ? 15 : 5}
+      windowSize={screenReader ? 21 : 5}
       removeClippedSubviews={false}
       ListHeaderComponent={
         <View onLayout={measureHeader} style={items.length ? styles.header : undefined}>
@@ -54,7 +79,7 @@ export function DownloadPhotoGrid({
       onViewableItemsChanged={onViewableItemsChanged}
       viewabilityConfig={VIEWABILITY}
       onContentSizeChange={onContentSizeChange}
-      contentContainerStyle={[styles.content, { maxWidth: contentWidth }, centerForm && styles.centerForm]}
+      contentContainerStyle={[styles.content, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     />
@@ -70,7 +95,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.md,
   },
-  centerForm: { justifyContent: "center" },
   header: { paddingBottom: spacing.lg },
   row: { gap: spacing.sm, marginBottom: spacing.sm },
   footer: { flexGrow: 1, paddingTop: spacing.lg },

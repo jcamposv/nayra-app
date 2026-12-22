@@ -2,10 +2,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import ts from "typescript";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, {
+  IS_REACT_ACT_ENVIRONMENT: true,
+  requestAnimationFrame: () => 0,
+  cancelAnimationFrame: () => {},
+});
 
-// Render the real grid and tiles in Node, substituting only host views and assets.
+// Monta la lista y las tarjetas reales en Node con vistas nativas y recursos simulados.
 export const FlatList = "FlatList";
+export const AccessibilityInfo = {
+  isScreenReaderEnabled: async () => false,
+  addEventListener: (_event: string, _listener: (enabled: boolean) => void) => ({ remove() {} }),
+};
 export const Platform = { OS: "ios", isPad: true };
 export const Pressable = "Pressable";
 export const View = "View";
