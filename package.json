@@ -2,6 +2,7 @@
   "name": "nayra-app",
   "main": "expo-router/entry",
   "version": "1.4.0",
+  "packageManager": "pnpm@10.33.2",
   "dependencies": {
     "@expo/metro-runtime": "~57.0.19",
     "@expo/ui": "~57.0.26",
@@ -65,7 +66,8 @@
     "ios": "expo run:ios",
     "lint": "expo lint",
     "test": "node --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eas-build-post-install": "node scripts/check-expo-sharing-patch.mjs"
   },
   "private": true
 }

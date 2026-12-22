@@ -2,16 +2,19 @@
   "cli": { "version": ">= 5.0.0", "appVersionSource": "remote" },
   "build": {
     "development": {
+      "pnpm": "10.33.2",
       "developmentClient": true,
       "distribution": "internal",
       "env": { "EXPO_PUBLIC_API_URL": "http://localhost:3000" }
     },
     "preview": {
+      "pnpm": "10.33.2",
       "distribution": "internal",
       "channel": "preview",
       "env": { "EXPO_PUBLIC_API_URL": "https://app.nayraphoto.com" }
     },
     "production": {
+      "pnpm": "10.33.2",
       "autoIncrement": true,
       "channel": "production",
       "env": { "EXPO_PUBLIC_API_URL": "https://app.nayraphoto.com" }

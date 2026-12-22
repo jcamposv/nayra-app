@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { photoShareOptions } from "./photo-share-options.ts";
 
@@ -32,4 +34,9 @@ test("comparte cada RAW admitido con su MIME y UTI, incluso con la extensión en
   for (const [extension, mimeType, UTI] of expected) {
     assert.deepEqual(photoShareOptions(`foto.${extension}`, anchor), { mimeType, UTI, anchor }, extension);
   }
+});
+
+test("la instalación de expo-sharing contiene el parche Swift para RAW", () => {
+  const script = fileURLToPath(new URL("../../scripts/check-expo-sharing-patch.mjs", import.meta.url));
+  execFileSync(process.execPath, [script], { stdio: ["ignore", "ignore", "inherit"] });
 });
