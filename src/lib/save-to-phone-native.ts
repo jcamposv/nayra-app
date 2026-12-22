@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import {
   Album,
@@ -39,20 +40,30 @@ export async function ensureSavePermission(): Promise<SavePermission> {
 
 const TEMP_DIR = new Directory(Paths.cache, "save-to-phone");
 
-/**
- * Baja una foto a la caché de la app. `signal` corta la descarga en curso
- * (Cancelar); el archivo a medias no queda.
- */
-export async function downloadToCache(
+/** Keeps the local file until Photos or the share sheet has finished with it. */
+export async function withDownloadedPhoto(
   url: string,
   fileName: string,
   signal: AbortSignal,
-): Promise<File> {
-  TEMP_DIR.create({ idempotent: true, intermediates: true });
-  return File.downloadFileAsync(url, new File(TEMP_DIR, fileName), {
-    idempotent: true,
-    signal,
-  });
+  onFile: (file: File) => Promise<void>,
+): Promise<void> {
+  if (signal.aborted) throw new Error("Download cancelled");
+  const directory = new Directory(TEMP_DIR, randomUUID());
+  try {
+    directory.create({ intermediates: true });
+    const file = await File.downloadFileAsync(url, new File(directory, fileName), {
+      signal,
+    });
+    if (signal.aborted) throw new Error("Download cancelled");
+    await onFile(file);
+  } finally {
+    try {
+      // Also removes partial files left by interrupted downloads on Android.
+      if (directory.exists) directory.delete();
+    } catch {
+      console.warn("No se pudo limpiar la caché de fotos");
+    }
+  }
 }
 
 /**
@@ -76,17 +87,12 @@ export function createPhoneSaver(name: string | null) {
       } else {
         try {
           target = await Album.create(name, [file.uri]);
-        } catch (cause) {
-          console.warn(`No se pudo crear el álbum «${name}»; se guarda sin álbum`, cause);
+        } catch {
+          console.warn("No se pudo crear el álbum; se guarda sin álbum");
           useAlbum = false;
           await Asset.create(file.uri);
         }
       }
     },
   };
-}
-
-/** Borra la carpeta temporal entera: no deja originales en la caché. */
-export function clearTempFiles(): void {
-  if (TEMP_DIR.exists) TEMP_DIR.delete();
 }
