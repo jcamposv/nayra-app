@@ -150,7 +150,8 @@ function mockFrames(context: import("node:test").TestContext) {
   };
 }
 
-test("corrige el salto al pie si el primer cambio de tamaño llega después del frame", async (context) => {
+test("corrige el salto al pie si el tamaño llega tarde y deja de esperar si el alto no cambia", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
   const runFrame = mockFrames(context);
   const scrollToEnd = context.mock.fn();
   const list = { current: { scrollToEnd } as unknown as FlatList<Photo> };
@@ -203,6 +204,15 @@ test("corrige el salto al pie si el primer cambio de tamaño llega después del 
     resize();
     runFrame();
     assert.equal(scrollToEnd.mock.callCount(), 5);
+
+    // El resultado conserva el alto y el cliente no arrastra la lista.
+    await act(async () => root.update(createElement(Result, { batch: { ...lastBatch, saved: 2, total: 2 } })));
+    runFrame();
+    assert.equal(scrollToEnd.mock.callCount(), 6);
+    context.mock.timers.tick(501);
+    resize();
+    runFrame();
+    assert.equal(scrollToEnd.mock.callCount(), 6);
   } finally {
     await act(async () => root.unmount());
   }

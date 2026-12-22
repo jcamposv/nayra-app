@@ -4,6 +4,8 @@ import type { FlatList } from "react-native";
 import type { DownloadItem } from "@/api/client";
 import type { SaveOutcome } from "@/lib/gallery-download";
 
+const LAYOUT_WAIT_MS = 500;
+
 const NO_RESULT: { batch: SaveOutcome | null; denied: boolean; error: string | null } = {
   batch: null, denied: false, error: null,
 };
@@ -16,7 +18,7 @@ export function useDownloadResultScroll(
 ) {
   const frame = useRef<number | null>(null);
   const previous = useRef(NO_RESULT);
-  const awaitingLayout = useRef(false);
+  const layoutWait = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cancelScroll = useCallback(() => {
     if (frame.current === null) return;
@@ -32,10 +34,16 @@ export function useDownloadResultScroll(
     });
   }, [cancelScroll, list]);
 
+  const clearLayoutWait = useCallback(() => {
+    if (layoutWait.current === null) return;
+    clearTimeout(layoutWait.current);
+    layoutWait.current = null;
+  }, []);
+
   const stopWaiting = useCallback(() => {
-    awaitingLayout.current = false;
+    clearLayoutWait();
     cancelScroll();
-  }, [cancelScroll]);
+  }, [clearLayoutWait, cancelScroll]);
 
   useLayoutEffect(() => () => {
     previous.current = NO_RESULT;
@@ -49,18 +57,22 @@ export function useDownloadResultScroll(
       (error && error !== last.error);
     // Un aviso nuevo puede ocupar la misma altura. Quitar un aviso no devuelve al pie.
     if (newResult) {
-      awaitingLayout.current = true;
+      clearLayoutWait();
+      // Si el alto no cambia, la espera caduca sin afectar al siguiente cambio de tamaño.
+      layoutWait.current = setTimeout(() => {
+        layoutWait.current = null;
+      }, LAYOUT_WAIT_MS);
       scrollAfterLayout();
     }
     if (!batch && !denied && !error) stopWaiting();
-  }, [batch, denied, error, stopWaiting, scrollAfterLayout]);
+  }, [batch, denied, error, clearLayoutWait, stopWaiting, scrollAfterLayout]);
 
   const onContentSizeChange = useCallback(() => {
-    if (!awaitingLayout.current) return;
+    if (layoutWait.current === null) return;
     // El primer frame puede llegar antes de que FlatList mida el pie.
-    awaitingLayout.current = false;
+    clearLayoutWait();
     scrollAfterLayout();
-  }, [scrollAfterLayout]);
+  }, [clearLayoutWait, scrollAfterLayout]);
 
   return { onContentSizeChange, onScrollBeginDrag: stopWaiting };
 }
