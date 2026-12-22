@@ -12,7 +12,7 @@ function cacheRoot() {
 function cacheEntry(entry: Directory | File, share = false) {
   const marker = share ? new File(entry.uri, ".handoff") : null;
   return {
-    uri: entry.uri,
+    name: entry.name,
     delete: () => {
       if (entry.exists) entry.delete();
     },

@@ -8,17 +8,18 @@ function fixture() {
   const contents = new Map<string, number | null>();
   const errors: unknown[] = [];
 
-  function directory(uri: string) {
+  function directory(name: string, prefix = "file:///var/mobile/Caches/save-to-phone/") {
     return {
-      uri,
-      delete: () => { contents.delete(uri); },
-      handoffAt: () => contents.get(uri) ?? null,
-      markHandoff: () => { contents.set(uri, now); },
+      name,
+      uri: `${prefix}${name}/`,
+      delete: () => { contents.delete(name); },
+      handoffAt: () => contents.get(name) ?? null,
+      markHandoff: () => { contents.set(name, now); },
     };
   }
 
-  const reopen = () => createPhotoTempCache(
-    () => [...contents.keys()].map(directory),
+  const reopen = (listedPrefix?: string) => createPhotoTempCache(
+    () => [...contents.keys()].map((name) => directory(name, listedPrefix)),
     (cause) => errors.push(cause),
   );
   return { contents, directory, reopen, errors, setNow: (value: number) => { now = value; } };
@@ -50,7 +51,8 @@ for (const failure of ["none", "download", "abort", "onFile"] as const) {
   });
 }
 
-test("cleans incomplete shares and keeps a handed-off image after chooser completion", async () => {
+test("cleans incomplete shares and keeps a handed-off image after chooser completion", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const disk = fixture();
   const cache = disk.reopen();
   await assert.rejects(cache.withDirectory(disk.directory("failed share"), "share", async (mark) => {
@@ -72,7 +74,8 @@ test("cleans incomplete shares and keeps a handed-off image after chooser comple
   assert.equal(disk.contents.has("handed off"), false);
 });
 
-test("sweeps after a restart and before an operation, without deleting active files", async () => {
+test("sweeps after a restart and before an operation, without deleting active files", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const disk = fixture();
   disk.contents.set("interrupted save", null);
   disk.contents.set("recent handoff", SHARE_RETENTION_MS);
@@ -93,4 +96,73 @@ test("sweeps after a restart and before an operation, without deleting active fi
     assert.equal(disk.contents.has("active"), true);
   });
   assert.deepEqual(disk.errors, []);
+});
+
+test("keeps an active iOS operation when the directory listing uses /private/var", async () => {
+  const disk = fixture();
+  const cache = disk.reopen("file:///private/var/mobile/Caches/save-to-phone/");
+  const uuid = "84a2b86f-18f5-464a-9449-084d8149a144";
+
+  await cache.withDirectory(disk.directory(uuid), "save", async () => {
+    disk.contents.set(uuid, null);
+    disk.contents.set("abandoned", null);
+    cache.sweep();
+    assert.deepEqual([...disk.contents.keys()], [uuid]);
+  });
+  assert.equal(disk.contents.size, 0);
+});
+
+test("removes an unmarked download even before a full retention interval has elapsed", () => {
+  const disk = fixture();
+  disk.contents.set("interrupted download", null);
+  disk.contents.set("handed off at the same time", 0);
+
+  disk.reopen().sweep(100);
+
+  assert.deepEqual([...disk.contents.keys()], ["handed off at the same time"]);
+});
+
+test("does not mark a share aborted while the original is still downloading", async () => {
+  const disk = fixture();
+  const cache = disk.reopen();
+  const controller = new AbortController();
+  const directory = disk.directory("interrupted share");
+
+  const completion = cache.withDirectory(directory, "share", (mark) => {
+    disk.contents.set(directory.name, null);
+    return transferPhotoFile(controller.signal, async () => {
+      assert.equal(directory.handoffAt(), null);
+      controller.abort();
+      return "image";
+    }, async () => {
+      assert.fail("An aborted download must not open the share sheet");
+    }, mark);
+  });
+
+  await assert.rejects(completion, /Download cancelled/);
+  assert.equal(disk.contents.size, 0);
+});
+
+test("sweeps completed shares after retention plus the margin without another app event", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100 });
+  const disk = fixture();
+  const cache = disk.reopen();
+
+  await cache.withDirectory(disk.directory("first share"), "share", async (mark) => {
+    disk.contents.set("first share", null);
+    mark();
+  });
+  t.mock.timers.tick(5_000);
+  disk.setNow(Date.now());
+  await cache.withDirectory(disk.directory("second share"), "share", async (mark) => {
+    disk.contents.set("second share", null);
+    mark();
+  });
+
+  t.mock.timers.tick(SHARE_RETENTION_MS + 999 - 5_000);
+  assert.equal(disk.contents.size, 2);
+  t.mock.timers.tick(1);
+  assert.deepEqual([...disk.contents.keys()], ["second share"]);
+  t.mock.timers.tick(5_000);
+  assert.equal(disk.contents.size, 0);
 });

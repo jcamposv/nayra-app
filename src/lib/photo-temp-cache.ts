@@ -1,7 +1,7 @@
 export type PhotoTempKind = "save" | "share";
 
 export type PhotoTempDirectory = {
-  uri: string;
+  name: string;
   delete: () => void;
   handoffAt: () => number | null;
   markHandoff: () => void;
@@ -9,6 +9,7 @@ export type PhotoTempDirectory = {
 
 // Android can return from the chooser before the receiving app reads the URI.
 export const SHARE_RETENTION_MS = 10 * 60 * 1000;
+const SHARE_SWEEP_MARGIN_MS = 1_000;
 
 export function createPhotoTempCache(
   list: () => Iterable<PhotoTempDirectory>,
@@ -27,12 +28,12 @@ export function createPhotoTempCache(
   function sweep(now = Date.now()) {
     try {
       for (const directory of list()) {
-        if (active.has(directory.uri)) continue;
+        if (active.has(directory.name)) continue;
         try {
           const handedOff = directory.handoffAt();
-          if (handedOff === null || now - handedOff >= SHARE_RETENTION_MS) {
-            remove(directory);
-          }
+          // A download without a handoff marker has no retention period.
+          const expiresAt = handedOff === null ? -Infinity : handedOff + SHARE_RETENTION_MS;
+          if (now >= expiresAt) remove(directory);
         } catch (cause) {
           onCleanupError(cause);
         }
@@ -48,7 +49,8 @@ export function createPhotoTempCache(
     run: (markHandoff: () => void) => Promise<void>,
   ) {
     sweep();
-    active.add(directory.uri);
+    // iOS may list the same directory under /private/var instead of /var.
+    active.add(directory.name);
     let keep = false;
     try {
       await run(() => {
@@ -64,8 +66,12 @@ export function createPhotoTempCache(
         }
       }
     } finally {
-      active.delete(directory.uri);
-      if (!keep) remove(directory);
+      active.delete(directory.name);
+      if (keep) {
+        setTimeout(sweep, SHARE_RETENTION_MS + SHARE_SWEEP_MARGIN_MS);
+      } else {
+        remove(directory);
+      }
     }
   }
 
