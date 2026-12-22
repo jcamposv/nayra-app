@@ -19,6 +19,9 @@ patchedDependencies:
   '@supabase/auth-js@2.120.0':
     hash: d7cb719bf0f2b35a37b07cbf73e89aa3a77881ae8af0a0eb2db30f349fb916a5
     path: patches/@supabase__auth-js@2.120.0.patch
+  expo-sharing@57.0.27:
+    hash: 946e480be128a9b4375d6c5c51968db5d447638b799aab9430f07dd580146461
+    path: patches/expo-sharing@57.0.27.patch
 
 importers:
 
@@ -92,7 +95,7 @@ importers:
         version: 57.0.4(expo@57.0.34)
       expo-sharing:
         specifier: ~57.0.27
-        version: 57.0.27(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.86.3(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+        version: 57.0.27(patch_hash=946e480be128a9b4375d6c5c51968db5d447638b799aab9430f07dd580146461)(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.86.3(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-splash-screen:
         specifier: ~57.0.12
         version: 57.0.12(expo@57.0.34)(typescript@6.0.3)
@@ -7111,7 +7114,7 @@ snapshots:
 
   expo-server@57.0.3: {}
 
-  expo-sharing@57.0.27(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.86.3(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3):
+  expo-sharing@57.0.27(patch_hash=946e480be128a9b4375d6c5c51968db5d447638b799aab9430f07dd580146461)(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.86.3(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3):
     dependencies:
       '@expo/config-plugins': 57.0.13(typescript@6.0.3)
       '@expo/config-types': 57.0.2
