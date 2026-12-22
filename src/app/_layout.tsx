@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { AppState } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import "@/lib/i18n";
+import { sweepPhotoCache } from "@/lib/photo-temp-native";
 import { ensureFreshInstall } from "@/lib/install-guard";
 import { useNotificationRouting } from "@/lib/studio/notification-routing";
 import { StudioRouteProvider } from "@/lib/studio/studio-route";
@@ -26,7 +28,12 @@ export default function RootLayout() {
   useNotificationRouting();
 
   useEffect(() => {
+    sweepPhotoCache();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") sweepPhotoCache();
+    });
     void installChecked.then(() => setInstallReady(true));
+    return () => subscription.remove();
   }, []);
 
   useEffect(() => {

@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
+import type { File } from "expo-file-system";
+
+import { warnPhotoDelivery } from "@/lib/photo-delivery-log";
 import {
   Album,
   Asset,
@@ -37,24 +39,6 @@ export async function ensureSavePermission(): Promise<SavePermission> {
   return asked.granted ? "granted" : "denied";
 }
 
-const TEMP_DIR = new Directory(Paths.cache, "save-to-phone");
-
-/**
- * Baja una foto a la caché de la app. `signal` corta la descarga en curso
- * (Cancelar); el archivo a medias no queda.
- */
-export async function downloadToCache(
-  url: string,
-  fileName: string,
-  signal: AbortSignal,
-): Promise<File> {
-  TEMP_DIR.create({ idempotent: true, intermediates: true });
-  return File.downloadFileAsync(url, new File(TEMP_DIR, fileName), {
-    idempotent: true,
-    signal,
-  });
-}
-
 /**
  * Guarda archivos locales en Fotos. En Android, el primero crea el álbum (o
  * reusa la carpeta si ya existe) y los demás van a él. Si el álbum no se
@@ -77,16 +61,11 @@ export function createPhoneSaver(name: string | null) {
         try {
           target = await Album.create(name, [file.uri]);
         } catch (cause) {
-          console.warn(`No se pudo crear el álbum «${name}»; se guarda sin álbum`, cause);
+          warnPhotoDelivery("No se pudo crear el álbum; se guarda sin álbum", cause);
           useAlbum = false;
           await Asset.create(file.uri);
         }
       }
     },
   };
-}
-
-/** Borra la carpeta temporal entera: no deja originales en la caché. */
-export function clearTempFiles(): void {
-  if (TEMP_DIR.exists) TEMP_DIR.delete();
 }

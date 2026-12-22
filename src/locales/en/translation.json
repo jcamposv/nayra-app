@@ -95,7 +95,7 @@
     "zipAll_other": "Download all ({{count}} photos, ZIP)",
     "toggle": "I have a code",
     "close": "Close",
-    "readyHint": "Tap a photo to save it. If the links expire, they renew on their own.",
+    "readyHint": "Tap a photo to open it in your browser.",
     "needsSelection": {
       "message": "You haven't sent your favorites yet. Pick your favorite photos and send your selection; then you'll be able to download them with your code.",
       "action": "Go to my favorites"
@@ -109,7 +109,16 @@
       "noPhotos": "There are no photos to download in this gallery."
     },
     "label": "Download code",
+    "unavailable_one": "This photo is no longer available with this code.",
+    "unavailable_other": "These photos are no longer available with this code.",
+    "share": {
+      "hint": "Use its share button to send it.",
+      "photo": "Share photo {{number}}",
+      "failed": "Could not share the photo. Try again."
+    },
     "save": {
+      "retry_one": "Try again ({{count}} photo)",
+      "retry_other": "Try again ({{count}} photos)",
       "all_one": "Save to Photos ({{count}} photo)",
       "all_other": "Save to Photos ({{count}} photos)",
       "selected_one": "Save {{count}} photo to Photos",

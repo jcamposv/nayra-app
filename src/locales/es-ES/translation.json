@@ -21,11 +21,14 @@
   },
   "download": {
     "hint": "Cuando tu fotógrafo confirme el pago, te dará un código de descarga para descargar tus originales sin marca de agua.",
-    "readyHint": "Toca una foto para guardarla. Si los enlaces caducan, se renuevan solos.",
     "errors": {
       "expired": "Este código ha caducado. Pídele uno nuevo a tu fotógrafo.",
       "exhausted": "Este código ya ha alcanzado su límite de usos.",
       "revokedError": "Este código se ha revocado."
+    },
+    "share": {
+      "hint": "Para enviarla, usa el botón de compartir.",
+      "failed": "No se ha podido compartir la foto. Vuelve a intentarlo."
     },
     "save": {
       "all_one": "Guardar en el móvil ({{count}} foto)",

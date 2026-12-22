@@ -7,7 +7,7 @@
 /** Formatos que la app de Fotos acepta; el resto (RAW, TIFF…) se salta con un aviso. */
 const PHOTO_EXTENSIONS = new Set(["jpg", "jpeg", "heic", "png"]);
 
-function extensionOf(name: string): string | null {
+export function extensionOf(name: string): string | null {
   const dot = name.lastIndexOf(".");
   if (dot < 0 || dot === name.length - 1) return null;
   return name.slice(dot + 1).toLowerCase();
