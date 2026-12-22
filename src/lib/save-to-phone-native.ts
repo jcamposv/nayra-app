@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
-import { randomUUID } from "expo-crypto";
-import { Directory, File, Paths } from "expo-file-system";
+import type { File } from "expo-file-system";
+
+import { warnPhotoDelivery } from "@/lib/photo-delivery-log";
 import {
   Album,
   Asset,
@@ -38,34 +39,6 @@ export async function ensureSavePermission(): Promise<SavePermission> {
   return asked.granted ? "granted" : "denied";
 }
 
-const TEMP_DIR = new Directory(Paths.cache, "save-to-phone");
-
-/** Keeps the local file until Photos or the share sheet has finished with it. */
-export async function withDownloadedPhoto(
-  url: string,
-  fileName: string,
-  signal: AbortSignal,
-  onFile: (file: File) => Promise<void>,
-): Promise<void> {
-  if (signal.aborted) throw new Error("Download cancelled");
-  const directory = new Directory(TEMP_DIR, randomUUID());
-  try {
-    directory.create({ intermediates: true });
-    const file = await File.downloadFileAsync(url, new File(directory, fileName), {
-      signal,
-    });
-    if (signal.aborted) throw new Error("Download cancelled");
-    await onFile(file);
-  } finally {
-    try {
-      // Also removes partial files left by interrupted downloads on Android.
-      if (directory.exists) directory.delete();
-    } catch {
-      console.warn("No se pudo limpiar la caché de fotos");
-    }
-  }
-}
-
 /**
  * Guarda archivos locales en Fotos. En Android, el primero crea el álbum (o
  * reusa la carpeta si ya existe) y los demás van a él. Si el álbum no se
@@ -87,8 +60,8 @@ export function createPhoneSaver(name: string | null) {
       } else {
         try {
           target = await Album.create(name, [file.uri]);
-        } catch {
-          console.warn("No se pudo crear el álbum; se guarda sin álbum");
+        } catch (cause) {
+          warnPhotoDelivery("No se pudo crear el álbum; se guarda sin álbum", cause);
           useAlbum = false;
           await Asset.create(file.uri);
         }

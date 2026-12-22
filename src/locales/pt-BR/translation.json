@@ -95,7 +95,7 @@
     "zipAll_other": "Baixar tudo ({{count}} fotos, ZIP)",
     "toggle": "Tenho um código",
     "close": "Fechar",
-    "readyHint": "Toque em uma foto para abri-la no navegador. Use o botão de compartilhar para enviá-la.",
+    "readyHint": "Toque em uma foto para abri-la no navegador.",
     "needsSelection": {
       "message": "Você ainda não enviou suas favoritas. Escolha suas fotos favoritas e envie sua seleção; depois você poderá baixá-las com seu código.",
       "action": "Ir para minhas favoritas"
@@ -109,12 +109,17 @@
       "noPhotos": "Não há fotos para baixar nesta galeria."
     },
     "label": "Código de download",
+    "unavailable_one": "Esta foto não está mais disponível com este código.",
+    "unavailable_many": "Estas fotos não estão mais disponíveis com este código.",
+    "unavailable_other": "Estas fotos não estão mais disponíveis com este código.",
     "share": {
+      "hint": "Use o botão de compartilhar para enviá-la.",
       "photo": "Compartilhar foto {{number}}",
       "failed": "Não foi possível compartilhar a foto. Tente de novo."
     },
     "save": {
       "retry_one": "Tentar de novo ({{count}} foto)",
+      "retry_many": "Tentar de novo ({{count}} fotos)",
       "retry_other": "Tentar de novo ({{count}} fotos)",
       "all_one": "Salvar na galeria ({{count}} foto)",
       "all_many": "Salvar na galeria ({{count}} fotos)",

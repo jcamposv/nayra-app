@@ -27,7 +27,14 @@ import {
 import { Button } from "@/components/button";
 import { DownloadPhotoGrid } from "@/components/download-photo-grid";
 import { ProtectedLine } from "@/components/protected-line";
-import { signedPhotoLink } from "@/lib/gallery-download";
+import {
+  downloadPhotoKey,
+  indexDownloadPhotos,
+  removeUnavailableRetries,
+  signedPhotoLink,
+  type PhotoLink,
+  type SaveOutcome,
+} from "@/lib/gallery-download";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
 import {
@@ -35,7 +42,8 @@ import {
   reportPhotoDownloadInBackground,
 } from "@/lib/photo-download-report";
 import { albumName, splitSavable } from "@/lib/save-to-phone";
-import { usePhotoDelivery, type SaveOutcome } from "@/lib/use-photo-delivery";
+import { warnPhotoDelivery } from "@/lib/photo-delivery-log";
+import { usePhotoDelivery } from "@/lib/use-photo-delivery";
 import {
   colors,
   fonts,
@@ -70,7 +78,15 @@ function isNeedsSelection(cause: unknown): boolean {
 const COLUMNS = 3;
 const GRID_GAP = spacing.sm;
 
-type Links = { byName: ReadonlyMap<string, DownloadItem>; zipUrl: string | null };
+type Links = {
+  items: DownloadItem[];
+  byPhoto: ReadonlyMap<string, DownloadItem>;
+  zipUrl: string | null;
+};
+
+const RETIRED_GRANT_ERRORS = new Set([
+  "invalid_code", "code_revoked", "code_expired", "code_exhausted", "no_photos",
+]);
 
 function outcomeText(
   outcome: SaveOutcome,
@@ -94,6 +110,9 @@ function outcomeText(
   if (outcome.failed.length > 0) {
     lines.push(t("download.save.failed", { count: outcome.failed.length }));
   }
+  if (outcome.unavailable > 0) {
+    lines.push(t("download.unavailable", { count: outcome.unavailable }));
+  }
   return lines.join(" ");
 }
 
@@ -105,14 +124,16 @@ export default function DownloadScreen() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsSelection, setNeedsSelection] = useState(false);
-  const [items, setItems] = useState<DownloadItem[] | null>(null);
-  const [zipUrl, setZipUrl] = useState<string | null>(null);
+  const [downloadLinks, setDownloadLinks] = useState<Links | null>(null);
+  const items = downloadLinks?.items ?? null;
+  const zipUrl = downloadLinks?.zipUrl ?? null;
   const [grant, setGrant] = useState<string | null>(null);
   const [cover, setCover] = useState<string | null>(null);
   // «Guardar en el teléfono»: selección, progreso y resultado.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const scroll = useRef<ScrollView>(null);
+  const container = useRef<View>(null);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
   // cliente de qué sesión son las fotos que está a punto de descargar.
@@ -134,8 +155,8 @@ export default function DownloadScreen() {
 
   // Espejo de los enlaces vigentes para el guardado en lote: el bucle corre
   // varios minutos y no puede leer el estado de cuando empezó.
-  const linksRef = useRef<{ links: Links; expiresAt: number | null; galleryId?: string }>({
-    links: { byName: new Map(), zipUrl: null },
+  const linksRef = useRef<{ links: Links | null; expiresAt: number | null; galleryId?: string }>({
+    links: null,
     expiresAt: null,
   });
 
@@ -144,14 +165,21 @@ export default function DownloadScreen() {
   const applyLinks = useCallback((result: Downloads): Links => {
     const expiry = result.expiresAt ? Date.parse(result.expiresAt) : null;
     const links = {
-      byName: new Map(result.items.map((item) => [item.name, item])),
+      items: result.items,
+      byPhoto: indexDownloadPhotos(result.items),
       zipUrl: result.zipUrl,
     };
     linksRef.current = { links, expiresAt: expiry, galleryId };
-    setItems(result.items);
-    setZipUrl(result.zipUrl);
+    setDownloadLinks(links);
     return links;
   }, [galleryId]);
+
+  const clearLinks = useCallback(() => {
+    linksRef.current = { links: null, expiresAt: null };
+    setDownloadLinks(null);
+    setGrant(null);
+    setSelecting(false);
+  }, []);
 
   // Refresco en vuelo: dos toques con enlaces por vencer comparten la misma
   // petición en vez de lanzar refrescos concurrentes.
@@ -184,19 +212,17 @@ export default function DownloadScreen() {
       // hasta que se envíe la selección: se vuelve al formulario con el
       // aviso en vez de dejar enlaces viejos en pantalla.
       if (isNeedsSelection(cause)) {
-        linksRef.current = { links: { byName: new Map(), zipUrl: null }, expiresAt: null };
-        setItems(null);
-        setZipUrl(null);
-        setGrant(null);
-        setSelecting(false);
+        clearLinks();
         setNeedsSelection(true);
         return null;
       }
+      if (cause instanceof ApiError && RETIRED_GRANT_ERRORS.has(cause.code)) clearLinks();
+      warnPhotoDelivery("No se pudieron renovar las descargas", cause);
       const key = cause instanceof ApiError ? ERRORS[cause.code] : undefined;
       setError(t(key ?? "errors.generic"));
       return null;
     }
-  }, [token, galleryId, grant, applyLinks, t]);
+  }, [token, galleryId, grant, applyLinks, clearLinks, t]);
 
   /**
    * Reporta una foto suelta ya descargada: un solo punto para la regla (con
@@ -214,52 +240,53 @@ export default function DownloadScreen() {
     [token, grant],
   );
 
-  /**
-   * Abre un enlace en el sistema. Con `photoIdOf` (una foto suelta, nunca el
-   * ZIP) se reporta la descarga cuando `openURL` resuelve —la app no sabe si
-   * el navegador terminó de bajarla—, en segundo plano y sin reintentos.
-   */
-  const open = useCallback(
-    async (
-      pick: (links: Links) => string | null | undefined,
-      photoIdOf?: (links: Links) => string | null,
-    ) => {
-      setError(null);
-      const links = await freshLinks();
-      if (!links) return;
-      const url = pick(links);
-      if (!url) return;
-      try {
-        await Linking.openURL(url);
-        if (photoIdOf) reportSaved(photoIdOf(links));
-      } catch {
-        setError(t("errors.generic"));
-      }
-    },
-    [freshLinks, reportSaved, t],
-  );
-
-  const openPhoto = useCallback((item: DownloadItem) => {
-    void open(
-      (links) => signedPhotoLink(links.byName, item)?.url,
-      (links) => reportablePhotoId(signedPhotoLink(links.byName, item), item),
-    );
-  }, [open]);
-
-  const getPhotoLink = useCallback(async (item: DownloadItem) => {
+  const getPhotoLink = useCallback(async (item: DownloadItem): Promise<PhotoLink> => {
     const links = await freshLinks();
-    return links ? signedPhotoLink(links.byName, item) : null;
+    if (!links) return { kind: "stopped" };
+    const link = signedPhotoLink(links.byPhoto, item);
+    return link ? { kind: "ready", link } : { kind: "unavailable" };
   }, [freshLinks]);
 
+  const openUrl = useCallback(async (url: string, photoId: string | null = null) => {
+    try {
+      await Linking.openURL(url);
+      reportSaved(photoId);
+    } catch (cause) {
+      warnPhotoDelivery("No se pudo abrir la descarga", cause);
+      setError(t("errors.generic"));
+    }
+  }, [reportSaved, t]);
+
+  const openPhoto = useCallback(async (item: DownloadItem) => {
+    setError(null);
+    const photo = await getPhotoLink(item);
+    if (photo.kind === "unavailable") {
+      setError(t("download.unavailable", { count: 1 }));
+    } else if (photo.kind === "ready") {
+      await openUrl(photo.link.url, reportablePhotoId(photo.link, item));
+    }
+  }, [getPhotoLink, openUrl, t]);
+
+  const openZip = useCallback(async () => {
+    setError(null);
+    const links = await freshLinks();
+    if (links?.zipUrl) await openUrl(links.zipUrl);
+  }, [freshLinks, openUrl]);
+
   const clearError = useCallback(() => setError(null), []);
-  const deliveryError = useCallback((kind: "save" | "share") => {
-    setError(t(kind === "share" ? "download.share.failed" : "errors.generic"));
+  const deliveryError = useCallback((kind: "save" | "share" | "unavailable") => {
+    if (kind === "unavailable") {
+      setError(t("download.unavailable", { count: 1 }));
+    } else {
+      setError(t(kind === "share" ? "download.share.failed" : "errors.generic"));
+    }
   }, [t]);
   const resetSelection = useCallback(() => {
     setSelecting(false);
     setPicked(new Set());
   }, []);
-  const { outcome, denied, progress, sharing, clearOutcome, saveToPhone, sharePhoto, cancel } =
+  const { outcome: batch, denied, progress, sharing, preparingSave, canShare,
+    clearOutcome, saveToPhone, sharePhoto, cancel } =
     usePhotoDelivery({
       galleryId,
       album: albumName(manifest?.studio.name ?? "", manifest?.gallery.title ?? ""),
@@ -269,6 +296,10 @@ export default function DownloadScreen() {
       onError: deliveryError,
       onSaved: resetSelection,
     });
+
+  const outcome = useMemo(() => batch && downloadLinks
+    ? removeUnavailableRetries(batch, downloadLinks.byPhoto)
+    : null, [batch, downloadLinks]);
 
   useEffect(() => {
     if (!outcome && !denied && !error) return;
@@ -330,26 +361,26 @@ export default function DownloadScreen() {
   const ready = items !== null;
 
   const { savable, skipped } = useMemo(() => splitSavable(items ?? []), [items]);
-  const savableNames = useMemo(
-    () => new Set(savable.map((item) => item.name)),
+  const savableKeys = useMemo(
+    () => new Set(savable.map(downloadPhotoKey)),
     [savable],
   );
-  const pickedItems = useMemo(() => savable.filter((item) => picked.has(item.name)), [savable, picked]);
+  const pickedItems = useMemo(() => savable.filter((item) => picked.has(downloadPhotoKey(item))), [savable, picked]);
   const saving = progress !== null;
-  const busy = saving || sharing !== null;
+  const busy = preparingSave || saving || sharing !== null;
 
-  const togglePicked = useCallback((name: string) => {
+  const togglePicked = useCallback((key: string) => {
     clearOutcome();
     setPicked((prev) => {
       const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   }, [clearOutcome]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+    <SafeAreaView ref={container} style={styles.safe} edges={["top", "bottom"]}>
       <View
         style={[
           styles.bar,
@@ -396,7 +427,10 @@ export default function DownloadScreen() {
             {ready ? t("download.ready") : t("download.title")}
           </Text>
           {!selecting ? (
-            <Text style={styles.hint}>{t(ready ? "download.readyHint" : "download.hint")}</Text>
+            <Text style={styles.hint}>
+              {t(ready ? "download.readyHint" : "download.hint")}
+              {ready && canShare ? ` ${t("download.share.hint")}` : null}
+            </Text>
           ) : null}
         </View>
 
@@ -415,10 +449,12 @@ export default function DownloadScreen() {
               photoIdByCode={photoIdByCode}
               tileWidth={tileWidth}
               selecting={selecting}
-              savableNames={savableNames}
+              savableKeys={savableKeys}
               picked={picked}
               busy={busy}
               sharing={sharing}
+              canShare={canShare}
+              container={container}
               onPick={togglePicked}
               onOpen={openPhoto}
               onShare={sharePhoto}
@@ -431,7 +467,7 @@ export default function DownloadScreen() {
             ) : null}
 
             <View style={styles.footer}>
-              {savable.length > 0 ? (
+              {savable.length > 0 || saving || outcome || denied ? (
                 <View style={styles.save}>
                   {saving ? (
                     <View
@@ -479,13 +515,14 @@ export default function DownloadScreen() {
                       <Button
                         variant="ghost"
                         label={t("download.save.stopChoosing")}
+                        disabled={busy}
                         onPress={() => {
                           resetSelection();
                           clearOutcome();
                         }}
                       />
                     </>
-                  ) : (
+                  ) : savable.length > 0 ? (
                     <>
                       <Button
                         label={t("download.save.all", { count: savable.length })}
@@ -504,7 +541,7 @@ export default function DownloadScreen() {
                         />
                       ) : null}
                     </>
-                  )}
+                  ) : null}
 
                   {selecting && !saving ? (
                     <Text style={styles.hint}>{t("download.save.chooseHint")}</Text>
@@ -544,7 +581,7 @@ export default function DownloadScreen() {
                   variant={savable.length > 0 ? "ghost" : "primary"}
                   label={t("download.zipAll", { count: items.length })}
                   disabled={busy}
-                  onPress={() => void open((links) => links.zipUrl)}
+                  onPress={() => void openZip()}
                 />
               ) : null}
               <ProtectedLine
