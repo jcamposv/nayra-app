@@ -103,8 +103,10 @@ export function prepareAppointmentAmounts({
   return { ok: true, fields: { priceCents: priced.cents, depositCents: prepaid.cents } };
 }
 
-/** Unidades menores → texto editable en el idioma del campo, sin símbolo ni miles. */
-export function centsToInput(cents: number | null, currency: string, locale?: string): string {
+/** Unidades menores → texto editable con el separador del teclado si está disponible. */
+export function centsToInput(
+  cents: number | null, currency: string, locale?: string, keyboardSeparator?: string | null,
+): string {
   if (cents === null) return "";
   const digits = minorUnits(currency);
   const factor = 10 ** digits;
@@ -112,10 +114,14 @@ export function centsToInput(cents: number | null, currency: string, locale?: st
   const fraction = Math.abs(cents % factor);
   if (fraction === 0) return String(whole);
   let separator = ".";
-  try {
-    separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
-  } catch {
-    // El campo admite punto aunque el motor no implemente formatToParts.
+  if (keyboardSeparator === "," || keyboardSeparator === ".") {
+    separator = keyboardSeparator;
+  } else {
+    try {
+      separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+    } catch {
+      // El campo admite punto aunque el motor no implemente formatToParts.
+    }
   }
   return `${cents < 0 ? "-" : ""}${Math.abs(whole)}${separator}${String(fraction).padStart(digits, "0")}`;
 }

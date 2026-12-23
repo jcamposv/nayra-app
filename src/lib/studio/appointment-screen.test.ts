@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { changes, emptyCache, setCurrency } from "../../../scripts/test/appointment-runtime.ts";
+import { changes, emptyCache, setCurrency, setPriceFixture } from "../../../scripts/test/appointment-runtime.ts";
 
 const { default: Screen } = await import("../../app/studio/(app)/appointment/[id].tsx");
 
@@ -36,5 +36,38 @@ test("a cache miss for an existing appointment renders no editable fields or sav
     assert.equal(changes.length, 0);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+for (const [languageTag, separator] of [
+  ["es-CL", ","], ["es-ES", ","], ["pt-BR", ","], ["es-MX", "."], ["en-US", "."],
+]) {
+  test(`the appointment's price matches the decimal keyboard in ${languageTag}`, async () => {
+    setPriceFixture("USD", languageTag, separator);
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(Screen)); });
+    try {
+      const price = root.root.findAll((node) => node.props.label === "studio.appointment.price")[0];
+      assert.equal(price.props.value, `1500${separator}50`);
+      const save = root.root.findAll((node) => node.props.label === "studio.common.save")[0];
+      await act(async () => save.props.onPress());
+      assert.equal(changes.length, 0);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
+
+test("CLP and PYG prices still seed without decimals or thousands separators", async () => {
+  for (const currency of ["CLP", "PYG"]) {
+    setPriceFixture(currency, "es-CL", ",");
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(Screen)); });
+    try {
+      const price = root.root.findAll((node) => node.props.label === "studio.appointment.price")[0];
+      assert.equal(price.props.value, "150050");
+    } finally {
+      await act(async () => root.unmount());
+    }
   }
 });
