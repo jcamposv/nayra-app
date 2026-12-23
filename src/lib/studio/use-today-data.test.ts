@@ -72,7 +72,7 @@ test("a stalled Today request unlocks at 30 seconds and cannot overwrite retries
 
     await act(async () => { void result.refresh(); });
     await act(async () => context.mock.timers.tick(30_000));
-    assert.equal(currentState()?.kind, "failed");
+    assert.equal(currentState()?.kind, "hidden");
     await act(async () => root.update(createElement(Probe, { account: "B" })));
     assert.equal(Boolean(currentState()), false);
     await act(async () => pending[3]({ kind: "hidden" }));
@@ -142,6 +142,9 @@ test("uses the studio day for refresh failures and stores the next account's own
     context.mock.timers.setTime(Date.parse("2026-12-24T06:00:00Z"));
     await act(async () => { void result.refresh(); });
     assert.equal(replies.length, 4);
+    assert.equal(result.day, "2026-12-24");
+    assert.equal(result.loading, true);
+    assert.equal(Boolean(result.state), false);
     await act(async () => replies[3]({ kind: "failed" }));
     await act(async () => replies[2](a));
     assert.deepEqual(result.state, { kind: "failed" });
@@ -160,6 +163,35 @@ test("uses the studio day for refresh failures and stores the next account's own
     await act(async () => { void result.refresh(); });
     await act(async () => replies[8](b));
     assert.deepEqual(result.state, b);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("a same-day error keeps an empty card hidden, but a next-day first failure is visible", async (context) => {
+  context.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-12-24T05:59:58Z") });
+  const replies: ((state: TodayState) => void)[] = [];
+  const load = () => new Promise<TodayState>((resolve) => replies.push(resolve));
+  const current = () => true;
+  let result!: ReturnType<typeof useTodayData>;
+  function Probe() {
+    result = useTodayData("A", "America/Costa_Rica", true, current, load);
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(createElement(Probe)); });
+  try {
+    const hidden = { kind: "hidden" } as const;
+    await act(async () => replies[0](hidden));
+    await act(async () => { void result.refresh(); });
+    await act(async () => replies[1]({ kind: "failed" }));
+    assert.equal(result.state, hidden);
+
+    context.mock.timers.setTime(Date.parse("2026-12-24T06:00:00Z"));
+    await act(async () => { void result.refresh(); });
+    assert.equal(Boolean(result.state), false);
+    await act(async () => replies[2]({ kind: "failed" }));
+    assert.deepEqual(result.state, { kind: "failed" });
   } finally {
     await act(async () => root.unmount());
   }

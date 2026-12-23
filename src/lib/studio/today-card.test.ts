@@ -63,7 +63,7 @@ const { TodayListHeader } = await import("../../components/studio/today-list-hea
 test("expires the initial skeleton at four seconds and waits for the top before inserting a late card", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const props = {
-    active: true, atTop: true, state: undefined as import("./today.ts").TodayState | undefined,
+    active: true, day: "2026-12-23", atTop: true, state: undefined as import("./today.ts").TodayState | undefined,
     timeZone: "UTC", loading: true, onRetry: () => {},
   };
   let root!: ReactTestRenderer;
@@ -92,7 +92,7 @@ test("expires the initial skeleton at four seconds and waits for the top before 
 test("isolates a broken Today render and recovers on the next result", async (context) => {
   context.mock.method(console, "error", () => {});
   const warning = context.mock.method(console, "warn", () => {});
-  const props = { active: true, atTop: true, timeZone: "UTC", loading: false, onRetry: () => {} };
+  const props = { active: true, day: "2026-12-23", atTop: true, timeZone: "UTC", loading: false, onRetry: () => {} };
   const render = (expiresAt: string) => createElement("div", null, "Gallery list", createElement(TodayListHeader, {
     ...props,
     state: { kind: "ready", data: { actions: [{ ...item, kind: "expiring", expiresAt }], incomplete: false } },
@@ -112,7 +112,7 @@ test("isolates a broken Today render and recovers on the next result", async (co
 
 test("holds the skeleton off the top before and after the deadline, even with a hidden response", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const base = { active: true, atTop: true, timeZone: "UTC", loading: true, onRetry: () => {}, state: undefined };
+  const base = { active: true, day: "2026-12-23", atTop: true, timeZone: "UTC", loading: true, onRetry: () => {}, state: undefined };
   const paint = (changes = {}) => createElement(TodayListHeader, { ...base, ...changes });
   let root!: ReactTestRenderer;
   await act(async () => { root = create(paint()); });
@@ -132,7 +132,7 @@ test("holds the skeleton off the top before and after the deadline, even with a 
 });
 
 test("the inactive Today header does not start or announce a skeleton at the top", async () => {
-  const props = { active: false, atTop: true, state: undefined, timeZone: "UTC", loading: false, onRetry: () => {} };
+  const props = { active: false, day: "2026-12-23", atTop: true, state: undefined, timeZone: "UTC", loading: false, onRetry: () => {} };
   let root!: ReactTestRenderer;
   await act(async () => { root = create(createElement(TodayListHeader, props)); });
   try {
@@ -153,7 +153,7 @@ test("a failed refresh adds a retry notice only once the gallery list is back at
   let retried = 0;
   const onRetry = () => { retried += 1; };
   const paint = (state: import("./today.ts").TodayState, atTop: boolean) => createElement(TodayListHeader, {
-    state, atTop, active: true, loading: false, timeZone: "UTC", onRetry,
+    state, atTop, active: true, day: "2026-12-23", loading: false, timeZone: "UTC", onRetry,
   });
   let root!: ReactTestRenderer;
   await act(async () => { root = create(paint(current, true)); });
@@ -176,5 +176,80 @@ test("a failed refresh adds a retry notice only once the gallery list is back at
     assert.doesNotMatch(output(), /studio.today.outdated|studio.common.retry/);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test("rollover hides yesterday without collapsing the header, and a new skeleton can expire again", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const day = "2026-12-23";
+  const yesterday: import("./today.ts").TodayState = {
+    kind: "ready", data: { actions: [{ ...item, title: "Yesterday", kind: "unopened", expiresAt: null }], incomplete: false },
+  };
+  const paint = (changes = {}) => createElement(TodayListHeader, {
+    active: true, day, atTop: true, state: undefined, timeZone: "UTC", loading: true, onRetry: () => {}, ...changes,
+  });
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(paint()); });
+  try {
+    const output = () => JSON.stringify(root.toJSON());
+    await act(async () => context.mock.timers.tick(4000));
+    assert.equal(root.toJSON(), null);
+    await act(async () => root.update(paint({ state: yesterday })));
+    assert.match(output(), /Yesterday/);
+    const today = { day: "2026-12-24" };
+    await act(async () => root.update(paint({ ...today, atTop: false })));
+    const preserved = root.root.findAll((node) => node.props.accessibilityElementsHidden === true);
+    assert.equal(preserved.length, 1);
+    assert.equal(preserved[0].props.pointerEvents, "none");
+    assert.equal(preserved[0].props.style.opacity, 0);
+    assert.match(output(), /Yesterday/); // Ocupa el mismo espacio, sin dibujarse ni poder tocarse.
+    await act(async () => root.update(paint(today)));
+    assert.doesNotMatch(output(), /Yesterday/);
+    assert.match(output(), /progressbar/);
+    await act(async () => context.mock.timers.tick(3999));
+    assert.match(output(), /progressbar/);
+    await act(async () => context.mock.timers.tick(1));
+    assert.equal(root.toJSON(), null);
+    await act(async () => root.update(paint({ ...today, state: { kind: "failed" } })));
+    assert.match(output(), /studio.today.failed/);
+    assert.doesNotMatch(output(), /Yesterday/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("applies only the new day's outcome when returning to the top after a rollover", async () => {
+  const old: import("./today.ts").TodayState = {
+    kind: "ready", data: { actions: [{ ...item, title: "Yesterday", kind: "unopened", expiresAt: null }], incomplete: false },
+  };
+  const options = { active: true, timeZone: "UTC", loading: false, onRetry: () => {} };
+  const outcomes: import("./today.ts").TodayState[] = [
+    { kind: "ready", data: { actions: [{ ...item, title: "New today", kind: "unopened", expiresAt: null }], incomplete: false } },
+    { kind: "failed" },
+    { kind: "hidden" },
+  ];
+  for (const state of outcomes) {
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(TodayListHeader, {
+      ...options, day: "2026-12-23", atTop: true, state: old,
+    })); });
+    try {
+      await act(async () => root.update(createElement(TodayListHeader, {
+        ...options, day: "2026-12-24", atTop: false, state,
+      })));
+      const held = JSON.stringify(root.toJSON());
+      assert.match(held, /Yesterday/);
+      assert.match(held, /"opacity":0/);
+      await act(async () => root.update(createElement(TodayListHeader, {
+        ...options, day: "2026-12-24", atTop: true, state,
+      })));
+      const output = JSON.stringify(root.toJSON());
+      assert.doesNotMatch(output, /Yesterday/);
+      if (state.kind === "ready") assert.match(output, /New today/);
+      if (state.kind === "failed") assert.match(output, /studio.today.failed/);
+      if (state.kind === "hidden") assert.equal(root.toJSON(), null);
+    } finally {
+      await act(async () => root.unmount());
+    }
   }
 });

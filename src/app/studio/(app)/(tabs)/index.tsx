@@ -258,6 +258,7 @@ export default function StudioGalleriesScreen() {
         <TodayListHeader
           key={today.key}
           active={today.active}
+          day={today.day}
           atTop={atTop}
           state={today.state}
           timeZone={me.studio.timezone}
@@ -268,7 +269,7 @@ export default function StudioGalleriesScreen() {
       <PushInvite />
       <View style={styles.rule} />
     </View>
-  ), [atTop, me, t, today.active, today.key, today.state, today.loading, today.refresh]);
+  ), [atTop, me, t, today.active, today.day, today.key, today.state, today.loading, today.refresh]);
 
   return (
     <View style={styles.root}>

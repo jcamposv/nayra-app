@@ -15,7 +15,7 @@ export function useToday() {
   const key = me ? `${me.user.id}:${me.studio.id}` : null;
   const timeZone = me?.studio.timezone ?? "UTC";
   const active = visible && focused && key !== null;
-  const { state, loading, refresh } = useTodayData(key, timeZone, active, sessionCurrent, getToday);
+  const { day, state, loading, refresh } = useTodayData(key, timeZone, active, sessionCurrent, getToday);
 
   useEffect(() => {
     if (active && recovery?.source === "network") void refresh();
@@ -52,5 +52,5 @@ export function useToday() {
     };
   }, [active, refresh, timeZone]);
 
-  return { state, loading, refresh, active, key };
+  return { day, state, loading, refresh, active, key };
 }

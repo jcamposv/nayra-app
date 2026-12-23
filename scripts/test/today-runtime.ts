@@ -1,7 +1,7 @@
 // Adaptadores para montar la tarjeta real en node --test sin módulos nativos.
 import "./studio-runtime.ts";
 import { registerHooks } from "node:module";
-import { createElement, type ReactNode } from "react";
+import { createContext, createElement, type ReactNode } from "react";
 
 export const View = "View";
 export const ActivityIndicator = "ActivityIndicator";
@@ -39,13 +39,19 @@ export default { language: "en-US" };
 // sustituyen solamente la red, la sesión y la lista nativa.
 export const galleryScreen = {
   today: {
-    state: undefined as import("../../src/lib/studio/today.ts").TodayState | undefined,
+    day: "2026-12-23", state: undefined as import("../../src/lib/studio/today.ts").TodayState | undefined,
     loading: true, refresh: () => {}, active: true, key: "owner:studio",
   },
 };
-const studio = { studio: { name: "Estudio de prueba", timezone: "UTC" } };
+const studio = { user: { id: "owner" }, studio: { id: "studio", name: "Estudio de prueba", timezone: "America/Costa_Rica" } };
+const sessionCurrent = () => true;
+export { AppState } from "./studio-runtime.ts";
+export const StudioContentVisible = createContext(true);
+export const useIsFocused = () => true;
+export const todayApi = { load: async (): Promise<import("../../src/lib/studio/today.ts").TodayState> => ({ kind: "hidden" }) };
+export const getToday = () => todayApi.load();
 export const useToday = () => galleryScreen.today;
-export const useStudio = () => ({ me: studio });
+export const useStudio = () => ({ me: studio, sessionCurrent });
 export const useFocusEffect = (_effect: () => void) => {};
 export const useErrorText = () => () => "error";
 export const useRetryOnRecovery = () => {};
@@ -74,7 +80,7 @@ export function FlashList({ data, ListHeaderComponent, ListEmptyComponent, rende
 }
 
 for (const adapter of [
-  "@/api/studio", "@/lib/studio/use-today", "@/lib/studio/studio-context",
+  "@/api/studio", "@/components/studio/studio-modal", "@/lib/studio/use-today", "@/lib/studio/studio-context",
   "@/lib/studio/use-resource", "@/lib/studio/push", "@/components/studio/gallery-row",
   "@/components/button", "@shopify/flash-list",
 ]) adapters.add(adapter);

@@ -9,9 +9,10 @@ import { colors, spacing } from "@/lib/theme";
 const SKELETON_MS = 4000;
 
 export const TodayListHeader = memo(function TodayListHeader({
-  active, state, timeZone, loading, atTop, onRetry,
+  active, day, state, timeZone, loading, atTop, onRetry,
 }: {
   active: boolean;
+  day: string;
   state: TodayState | undefined;
   timeZone: string;
   loading: boolean;
@@ -19,25 +20,29 @@ export const TodayListHeader = memo(function TodayListHeader({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const [expired, setExpired] = useState(false);
-  const [shown, setShown] = useState<TodayState | "skeleton" | undefined>();
+  const [expiredDay, setExpiredDay] = useState<string>();
+  const [shown, setShown] = useState<{ day: string; value: TodayState | "skeleton" | undefined }>();
+  const expired = expiredDay === day;
+  const keptSkeleton = shown?.day === day && shown.value === "skeleton";
+  const next = state ?? ((active || keptSkeleton) && !expired ? "skeleton" : undefined);
 
-  // Al bajar en Galerías se conserva el encabezado ya pintado, incluido el
-  // espacio del esqueleto. Cambiar su altura ahí desplazaría filas tocables.
-  const next = state ?? ((active || shown === "skeleton") && !expired ? "skeleton" : undefined);
-  if (atTop && shown !== next) setShown(next);
+  // Al bajar se conserva la altura ya pintada. Si cambia el día, ese
+  // espacio sigue ocupado pero las tareas de ayer quedan ocultas.
+  if (atTop && (shown?.day !== day || shown.value !== next)) setShown({ day, value: next });
+  const displayed = atTop ? next : shown?.value;
+  const previousDay = !atTop && shown?.day !== day;
 
-  const running = shown === "skeleton" && !expired;
+  const running = displayed === "skeleton" && !previousDay && !expired;
   useEffect(() => {
     if (!running) return;
-    const timer = setTimeout(() => setExpired(true), SKELETON_MS);
+    const timer = setTimeout(() => setExpiredDay(day), SKELETON_MS);
     return () => clearTimeout(timer);
-  }, [running]);
+  }, [day, running]);
 
-  if (shown === "skeleton") {
+  if (displayed === "skeleton") {
     return (
       <View style={styles.skeleton}>
-        {active && !expired && !state ? <ActivityIndicator
+        {active && !previousDay && !expired && !state ? <ActivityIndicator
           color={colors.muted}
           accessibilityRole="progressbar"
           accessibilityLabel={t("studio.today.loading")}
@@ -45,15 +50,23 @@ export const TodayListHeader = memo(function TodayListHeader({
       </View>
     );
   }
-  if (!shown) return null;
+  if (!displayed || displayed.kind === "hidden") return null;
   return (
-    <TodayCardBoundary result={shown}>
-      <TodayCard state={shown} timeZone={timeZone} loading={loading} onRetry={onRetry} />
-    </TodayCardBoundary>
+    <View
+      style={previousDay ? styles.retainedSpace : undefined}
+      pointerEvents={previousDay ? "none" : "auto"}
+      accessibilityElementsHidden={previousDay}
+      importantForAccessibility={previousDay ? "no-hide-descendants" : "auto"}
+    >
+      <TodayCardBoundary result={displayed}>
+        <TodayCard state={displayed} timeZone={timeZone} loading={loading} onRetry={onRetry} />
+      </TodayCardBoundary>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
+  retainedSpace: { opacity: 0 },
   skeleton: {
     height: 112,
     justifyContent: "center",
