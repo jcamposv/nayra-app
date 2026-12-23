@@ -37,7 +37,7 @@ export const TodayListHeader = memo(function TodayListHeader({
   if (shown === "skeleton") {
     return (
       <View style={styles.skeleton}>
-        {!expired && !state ? <ActivityIndicator
+        {active && !expired && !state ? <ActivityIndicator
           color={colors.muted}
           accessibilityRole="progressbar"
           accessibilityLabel={t("studio.today.loading")}

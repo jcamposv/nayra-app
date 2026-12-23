@@ -130,3 +130,18 @@ test("holds the skeleton off the top before and after the deadline, even with a 
     await act(async () => root.unmount());
   }
 });
+
+test("the inactive Today header does not start or announce a skeleton at the top", async () => {
+  const props = { active: false, atTop: true, state: undefined, timeZone: "UTC", loading: false, onRetry: () => {} };
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(createElement(TodayListHeader, props)); });
+  try {
+    assert.equal(root.toJSON(), null);
+    await act(async () => root.update(createElement(TodayListHeader, { ...props, active: true })));
+    assert.match(JSON.stringify(root.toJSON()), /progressbar/);
+    await act(async () => root.update(createElement(TodayListHeader, props)));
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /progressbar/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

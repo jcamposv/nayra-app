@@ -17,13 +17,21 @@ export const setCurrency = (currency: string) => { me = profile(currency); };
 export const emptyCache = () => { cached = null; };
 
 export const useStudio = () => ({ me });
-export const useLocalSearchParams = () => ({ id });
+let startsAt: string | undefined;
+export const setTodayRoute = (date: string, timezone: string) => {
+  startsAt = date;
+  me = { ...me, studio: { ...me.studio, timezone } };
+};
+export const useLocalSearchParams = () => ({ id, startsAt });
 export const recallAppointment = () => cached;
 export const recallTypes = () => [];
 export const useTranslation = () => ({ t: (key: string) => key, i18n: { language: "es" } });
 export const useLayout = () => ({ contentWidth: 360 });
 export const useErrorText = () => () => "error";
-export const router = { canGoBack: () => false, replace: () => {} };
+export const useResource = () => ({ data: null, loading: false, error: null, reload: () => {} });
+export const listAppointments = async () => ({ appointments: [], types: [] });
+export const agendaDestinations: unknown[] = [];
+export const router = { canGoBack: () => false, replace: () => {}, dismissTo: (destination: unknown) => { agendaDestinations.push(destination); } };
 export const X = "X";
 export const View = "View";
 export const KeyboardAvoidingView = "KeyboardAvoidingView";

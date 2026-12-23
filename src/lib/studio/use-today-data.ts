@@ -20,7 +20,8 @@ export function useTodayData(
     // El tope libera la UI. El transporte puede terminar después, pero el
     // resultado de esa lectura ya no puede actualizar el estado.
     const request = withinTimeout(load(), REQUEST_TIMEOUT_MS, { kind: "failed" }).then((state) => {
-      if (inFlight.current === request && sessionCurrent()) setResult({ key, state });
+      if (inFlight.current !== request || !sessionCurrent()) return;
+      setResult((previous) => state.kind === "failed" && previous?.key === key ? previous : { key, state });
     }).finally(() => {
       if (inFlight.current !== request) return;
       inFlight.current = null;
