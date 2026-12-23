@@ -33,8 +33,8 @@ import {
   supportsPartialEdit,
   type AppointmentFields,
 } from "@/lib/studio/appointment-patch";
-import { formatClock, formatDayLong, formatMoney } from "@/lib/studio/format";
-import { centsToInput, parseAmountToCents } from "@/lib/studio/money";
+import { formatClock, formatDayLong } from "@/lib/studio/format";
+import { centsToInput, formatMoney, parseAmountToCents } from "@/lib/studio/money";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
   addDays,
@@ -86,7 +86,7 @@ export default function StudioAppointmentScreen() {
   const [location, setLocation] = useState(existing?.location ?? "");
   const [mapsUrl, setMapsUrl] = useState(existing?.mapsUrl ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null, i18n.language));
+  const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null, currency, i18n.language));
   const [deposit, setDeposit] = useState("");
   const [sendEmail, setSendEmail] = useState(false);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
@@ -111,8 +111,8 @@ export default function StudioAppointmentScreen() {
     if (end === start) errors.end = t("studio.appointment.errors.end");
     const maps = optionalText(mapsUrl);
     if (maps !== null && !/^https:\/\//i.test(maps)) errors.mapsUrl = t("studio.appointment.errors.mapsUrl");
-    const priceCents = finance ? parseAmountToCents(price) : null;
-    const depositCents = finance && isNew ? parseAmountToCents(deposit) : null;
+    const priceCents = finance ? parseAmountToCents(price, currency) : null;
+    const depositCents = finance && isNew ? parseAmountToCents(deposit, currency) : null;
     if (Number.isNaN(priceCents)) errors.price = t("studio.appointment.errors.amount");
     if (Number.isNaN(depositCents)) errors.deposit = t("studio.appointment.errors.amount");
     setFieldErrors(errors);
@@ -214,7 +214,7 @@ export default function StudioAppointmentScreen() {
       setPending(false);
     }
   }, [
-    title, end, start, day, finance, price, deposit, isNew, timeZone, typeId, clientName,
+    title, end, start, day, finance, currency, price, deposit, isNew, timeZone, typeId, clientName,
     clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
     existing, t, close, errorText,
   ]);
@@ -370,7 +370,7 @@ export default function StudioAppointmentScreen() {
                     keyboardType="decimal-pad"
                     {...NO_AUTOFILL}
                     error={fieldErrors.price ?? fieldErrors.priceCents}
-                    hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency) }) : null}
+                    hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency, i18n.language) }) : null}
                   />
                   {isNew ? (
                     <Field

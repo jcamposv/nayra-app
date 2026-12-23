@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/button";
 import { useGallery } from "@/lib/gallery-context";
+import { formatMoney } from "@/lib/studio/money";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, radius, serifTracking, spacing } from "@/lib/theme";
 
@@ -15,17 +16,6 @@ export default function SubmitSelectionScreen() {
   const { contentWidth, isTablet } = useLayout();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Crear un Intl.NumberFormat es caro; se construye una vez por locale y
-  // moneda en vez de en cada render.
-  const money = useMemo(
-    () =>
-      new Intl.NumberFormat(i18n.language, {
-        style: "currency",
-        currency: manifest?.gallery.currency ?? "USD",
-      }),
-    [i18n.language, manifest?.gallery.currency],
-  );
 
   const onConfirm = useCallback(async () => {
     setPending(true);
@@ -54,7 +44,7 @@ export default function SubmitSelectionScreen() {
       ? t("gallery.confirmDescriptionExtras", {
           count,
           extras,
-          price: money.format(price / 100),
+          price: formatMoney(price, gallery.currency, i18n.language),
         })
       : t("gallery.confirmDescription", { count });
 
