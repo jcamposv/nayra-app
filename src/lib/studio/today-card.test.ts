@@ -57,3 +57,55 @@ test("shows the exact studio-local cutoff, uses native routes and opens the orig
     await act(async () => root.unmount());
   }
 });
+
+const { TodayListHeader } = await import("../../components/studio/today-list-header.tsx");
+
+test("expires the initial skeleton at four seconds and waits for the top before inserting a late card", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const props = {
+    active: true, atTop: false, state: undefined as import("./today.ts").TodayState | undefined,
+    timeZone: "UTC", loading: true, onRetry: () => {},
+  };
+  let root!: ReactTestRenderer;
+  const paint = (changes = {}) => createElement(TodayListHeader, { ...props, ...changes });
+  await act(async () => { root = create(paint()); });
+  try {
+    assert.match(JSON.stringify(root.toJSON()), /progressbar/);
+    await act(async () => context.mock.timers.tick(3999));
+    assert.match(JSON.stringify(root.toJSON()), /progressbar/);
+    await act(async () => context.mock.timers.tick(1));
+    assert.equal(root.toJSON(), null);
+    const state = {
+      kind: "ready", data: { actions: [{ ...item, kind: "unopened", expiresAt: null }], incomplete: false },
+    };
+    await act(async () => root.update(paint({ state, loading: false })));
+    assert.equal(root.toJSON(), null);
+    await act(async () => root.update(paint({ state, loading: false, atTop: true })));
+    assert.match(JSON.stringify(root.toJSON()), /studio.today.unopened/);
+    await act(async () => root.update(paint({ state, active: false })));
+    assert.match(JSON.stringify(root.toJSON()), /studio.today.unopened/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("isolates a broken Today render and recovers on the next result", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const warning = context.mock.method(console, "warn", () => {});
+  const props = { active: true, atTop: true, timeZone: "UTC", loading: false, onRetry: () => {} };
+  const render = (expiresAt: string) => createElement("div", null, "Gallery list", createElement(TodayListHeader, {
+    ...props,
+    state: { kind: "ready", data: { actions: [{ ...item, kind: "expiring", expiresAt }], incomplete: false } },
+  }));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(render("bad date")); });
+  try {
+    assert.match(JSON.stringify(root.toJSON()), /Gallery list/);
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /studio.today.expiring/);
+    assert.equal(warning.mock.calls[0].arguments.length, 1);
+    await act(async () => root.update(render(expiration)));
+    assert.match(JSON.stringify(root.toJSON()), /studio.today.expiring/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

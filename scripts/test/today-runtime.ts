@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { createElement, type ReactNode } from "react";
 
 export const View = "View";
+export const ActivityIndicator = "ActivityIndicator";
 export const Text = "Text";
 export const Pressable = "Pressable";
 export const StyleSheet = { create: <T>(value: T) => value, hairlineWidth: 1 };

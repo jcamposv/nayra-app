@@ -83,10 +83,21 @@ function AppointmentFromToday({ id, startsAt }: { id: string; startsAt: string }
   if (data) return <AppointmentForm id={id} existing={data.appointment} availableTypes={data.types} />;
   return (
     <View style={styles.root}>
-      <ScreenHeader title={t("studio.today.openAppointment")} back />
-      {loading ? <LoadingState /> : (
-        <MessageState title={t("studio.errors.loadTitle")} body={error ? errorText(error) : t("studio.today.appointmentUnavailable")}
-          actionLabel={t("studio.common.retry")} onAction={reload} />
+      <ScreenHeader title={t("studio.today.appointmentTitle")} back />
+      {loading ? <LoadingState /> : error ? (
+        <MessageState
+          title={t("studio.errors.loadTitle")}
+          body={errorText(error)}
+          actionLabel={t("studio.common.retry")}
+          onAction={reload}
+        />
+      ) : (
+        <MessageState
+          title={t("studio.today.appointmentUnavailable")}
+          body={t("studio.today.appointmentMoved")}
+          actionLabel={t("studio.today.openAgenda")}
+          onAction={() => router.dismissTo("/studio/agenda")}
+        />
       )}
     </View>
   );

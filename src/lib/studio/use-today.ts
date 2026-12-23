@@ -51,5 +51,5 @@ export function useToday() {
     };
   }, [active, refresh, timeZone]);
 
-  return { state, loading, refresh, waitingForFirst: active && state === undefined };
+  return { state, loading, refresh, active, key };
 }

@@ -118,11 +118,22 @@ export const TodayCard = memo(function TodayCard({ state, timeZone, loading, onR
   );
 });
 
-export class TodayCardBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+export class TodayCardBoundary extends Component<
+  { children: ReactNode; result: TodayState },
+  { failed: boolean; result: TodayState }
+> {
+  state = { failed: false, result: this.props.result };
+
+  static getDerivedStateFromProps(props: { result: TodayState }, state: { result: TodayState }) {
+    return props.result === state.result ? null : { failed: false, result: props.result };
+  }
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch() {
+    console.warn("No se pudo mostrar Qué hacer hoy");
   }
 
   render() {

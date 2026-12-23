@@ -1,5 +1,4 @@
 import { StudioApiError } from "../../api/studio-transport.ts";
-import { withinTimeout } from "../with-timeout.ts";
 
 type TodayItem = {
   id: string;
@@ -31,8 +30,8 @@ const isDate = (value: unknown): value is string =>
 function isKnownAction(action: unknown): action is TodayAction {
   if (!isObject(action) || typeof action.id !== "string" ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action.id) ||
-      !isText(action.title) || !(action.clientName === null || isText(action.clientName)) ||
-      !(action.whatsappUrl === null || typeof action.whatsappUrl === "string")) return false;
+      !isText(action.title) || !(action.clientName == null || isText(action.clientName)) ||
+      !(action.whatsappUrl == null || typeof action.whatsappUrl === "string")) return false;
 
   switch (action.kind) {
     case "expiring": return isDate(action.expiresAt);
@@ -49,9 +48,11 @@ function isKnownAction(action: unknown): action is TodayAction {
 
 export async function loadToday(request: () => Promise<unknown>): Promise<TodayState> {
   try {
-    const response = await withinTimeout(request(), 4000, null);
+    const response = await request();
     if (!isObject(response)) return { kind: "failed" };
-    const actions = Array.isArray(response.actions) ? response.actions.filter(isKnownAction).slice(0, 5) : [];
+    const actions = Array.isArray(response.actions) ? response.actions.filter(isKnownAction).slice(0, 5).map((action) => ({
+      ...action, clientName: action.clientName ?? null, whatsappUrl: action.whatsappUrl ?? null,
+    })) : [];
     const incomplete = Array.isArray(response.unavailable) && response.unavailable.length > 0;
     return actions.length || incomplete
       ? { kind: "ready", data: { actions, incomplete } }
@@ -80,6 +81,7 @@ export function todayWhatsAppLink(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("https://wa.me/") || value.includes("\\")) return null;
   try {
     const url = new URL(value);
+    // Comprobar también el origen que interpreta el mismo parser que la ruta.
     if (url.origin !== "https://wa.me" || !/^\/\d*\/?$/.test(url.pathname)) return null;
     return value;
   } catch {

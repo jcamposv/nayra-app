@@ -191,6 +191,10 @@
   },
   "studio": {
     "today": {
+      "appointmentTitle": "Cita",
+      "appointmentMoved": "Puede que se haya movido o eliminado.",
+      "openAgenda": "Ir a la agenda",
+      "loading": "Cargando acciones de hoy",
       "title": "Qué hacer hoy",
       "expiring": "La galería vence el {{date}}",
       "missingFinals": "Fotos editadas por subir",

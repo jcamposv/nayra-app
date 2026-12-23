@@ -137,3 +137,17 @@ describe("Qué hacer hoy", () => {
     }
   });
 });
+
+it("keeps a slow response alive after the skeleton deadline", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  let reply!: (value: unknown) => void;
+  const request = new Promise<unknown>((resolve) => { reply = resolve; });
+  let response: unknown;
+  const reading = loadToday(() => request).then((state) => { response = state; });
+  context.mock.timers.tick(4001);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(response, undefined);
+  reply({ actions: [{ ...actions[0], clientName: undefined, whatsappUrl: undefined }] });
+  await reading;
+  assert.deepEqual(response, { kind: "ready", data: { actions: [actions[0]], incomplete: false } });
+});

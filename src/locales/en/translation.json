@@ -182,6 +182,10 @@
   },
   "studio": {
     "today": {
+      "appointmentTitle": "Appointment",
+      "appointmentMoved": "It may have been moved or deleted.",
+      "openAgenda": "Go to Calendar",
+      "loading": "Loading today’s actions",
       "title": "What to do today",
       "expiring": "Gallery expires {{date}}",
       "missingFinals": "Edited photos to upload",
