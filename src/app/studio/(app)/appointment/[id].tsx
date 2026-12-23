@@ -34,7 +34,7 @@ import {
   type AppointmentFields,
 } from "@/lib/studio/appointment-patch";
 import { formatClock, formatDayLong } from "@/lib/studio/format";
-import { centsToInput, formatMoney, parseAmountToCents } from "@/lib/studio/money";
+import { centsToInput, currencyCode, formatMoney, MAX_APPOINTMENT_AMOUNT, validateAppointmentAmounts } from "@/lib/studio/money";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
   addDays,
@@ -63,7 +63,8 @@ export default function StudioAppointmentScreen() {
   const { me } = useStudio();
   const { contentWidth } = useLayout();
   const timeZone = me?.studio.timezone ?? "UTC";
-  const currency = me?.studio.currency ?? "USD";
+  const currentCurrency = currencyCode(me?.studio.currency);
+  const [currency] = useState(currentCurrency);
   const finance = me?.modules.finance ?? false;
   const isNew = id === "new";
   const existing = useMemo(() => (isNew ? null : recallAppointment(id)), [id, isNew]);
@@ -86,7 +87,7 @@ export default function StudioAppointmentScreen() {
   const [location, setLocation] = useState(existing?.location ?? "");
   const [mapsUrl, setMapsUrl] = useState(existing?.mapsUrl ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [price, setPrice] = useState(centsToInput(existing?.priceCents ?? null, currency, i18n.language));
+  const [price, setPrice] = useState(() => centsToInput(existing?.priceCents ?? null, currency, i18n.language));
   const [deposit, setDeposit] = useState("");
   const [sendEmail, setSendEmail] = useState(false);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
@@ -106,15 +107,24 @@ export default function StudioAppointmentScreen() {
   const endsNextDay = end < start;
 
   const submit = useCallback(async () => {
+    if (currentCurrency !== currency) {
+      setError(t("studio.appointment.errors.currencyChanged"));
+      return;
+    }
     const errors: Record<string, string> = {};
     if (title.trim().length < 2) errors.title = t("studio.appointment.errors.title");
     if (end === start) errors.end = t("studio.appointment.errors.end");
     const maps = optionalText(mapsUrl);
     if (maps !== null && !/^https:\/\//i.test(maps)) errors.mapsUrl = t("studio.appointment.errors.mapsUrl");
-    const priceCents = finance ? parseAmountToCents(price, currency) : null;
-    const depositCents = finance && isNew ? parseAmountToCents(deposit, currency) : null;
-    if (Number.isNaN(priceCents)) errors.price = t("studio.appointment.errors.amount");
-    if (Number.isNaN(depositCents)) errors.deposit = t("studio.appointment.errors.amount");
+    const { priceCents, depositCents, priceError, depositError } = validateAppointmentAmounts(
+      finance ? price : "", finance && isNew ? deposit : "", currency,
+    );
+    if (priceError) errors.price = t(`studio.appointment.errors.${priceError}`, {
+      maximum: formatMoney(MAX_APPOINTMENT_AMOUNT, currency, i18n.language),
+    });
+    if (depositError) errors.deposit = t(`studio.appointment.errors.${depositError}`, {
+      maximum: formatMoney(MAX_APPOINTMENT_AMOUNT, currency, i18n.language),
+    });
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -214,7 +224,7 @@ export default function StudioAppointmentScreen() {
       setPending(false);
     }
   }, [
-    title, end, start, day, finance, currency, price, deposit, isNew, timeZone, typeId, clientName,
+    title, end, start, day, finance, currency, currentCurrency, i18n.language, price, deposit, isNew, timeZone, typeId, clientName,
     clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
     existing, t, close, errorText,
   ]);

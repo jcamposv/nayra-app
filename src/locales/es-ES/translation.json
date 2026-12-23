@@ -142,6 +142,10 @@
       "depositFailed": "No se ha podido registrar el anticipo. Regístralo desde Finanzas en la web.",
       "clientReschedule": "El cliente ha pedido cambiar la cita",
       "errors": {
+        "noDecimals": "Esta moneda no admite decimales.",
+        "amountMax": "El importe máximo es {{maximum}}.",
+        "depositRange": "Introduce un anticipo mayor que cero y que no supere el precio.",
+        "currencyChanged": "La moneda del estudio ha cambiado. Cierra y vuelve a abrir la cita.",
         "amount": "Escribe un importe válido, por ejemplo 1500 o 1500,50."
       }
     },
