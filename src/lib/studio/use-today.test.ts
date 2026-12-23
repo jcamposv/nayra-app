@@ -72,3 +72,37 @@ for (const transition of ["midnight while open", "foreground after midnight", "m
     }
   });
 }
+
+test("settling yesterday's request after midnight advances the day before the foreground event", async (context) => {
+  context.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-24T05:59:50Z") });
+  let reply!: (state: TodayState) => void;
+  const load = context.mock.method(todayApi, "load", () => new Promise<TodayState>((resolve) => { reply = resolve; }));
+  let result!: ReturnType<typeof useToday>;
+  function Probe() {
+    result = useToday();
+    return createElement(TodayListHeader, {
+      ...result, atTop: true, timeZone: "America/Costa_Rica", onRetry: result.refresh,
+    });
+  }
+
+  device.appState("active");
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(createElement(Probe)); });
+  try {
+    assert.equal(result.day, "2026-12-23");
+    assert.equal(result.loading, true);
+    await act(async () => device.appState("background"));
+    context.mock.timers.setTime(Date.parse("2026-12-24T14:00:00Z"));
+    // El callback de red pendiente llega antes de AppState("active").
+    await act(async () => reply(yesterday));
+
+    assert.equal(load.mock.callCount(), 1);
+    assert.equal(result.loading, false);
+    assert.equal(result.day, "2026-12-24");
+    assert.equal(result.state, undefined);
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /Yesterday/);
+  } finally {
+    await act(async () => root.unmount());
+    device.appState("active");
+  }
+});
