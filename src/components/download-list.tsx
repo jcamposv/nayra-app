@@ -9,7 +9,7 @@ import { downloadPhotoKey } from "@/lib/gallery-download";
 import { DOWNLOAD_COLUMNS, downloadRowLayout } from "@/lib/download-photo-layout";
 import { spacing } from "@/lib/theme";
 
-type Props = Required<Pick<FlatListProps<DownloadItem>, "onContentSizeChange" | "onScrollBeginDrag">> & {
+type Props = Required<Pick<FlatListProps<DownloadItem>, "onContentSizeChange" | "onScrollBeginDrag">> & Pick<FlatListProps<DownloadItem>, "automaticallyAdjustKeyboardInsets"> & {
   onViewableItemsChanged: NonNullable<FlatListProps<DownloadItem>["onViewableItemsChanged"]>;
   listRef: RefObject<FlatList<DownloadItem> | null>;
   items: DownloadItem[];
@@ -27,7 +27,7 @@ const ACCESSIBLE_INITIAL_ROW_LIMIT = 120;
 
 export function DownloadList({
   listRef, items, tileWidth, contentContainerStyle, header, footer,
-  renderItem, onViewableItemsChanged, onContentSizeChange, onScrollBeginDrag,
+  renderItem, onViewableItemsChanged, onContentSizeChange, onScrollBeginDrag, automaticallyAdjustKeyboardInsets,
 }: Props) {
   const [headerHeight, setHeaderHeight] = useState(0);
   const [screenReader, setScreenReader] = useState(false);
@@ -81,6 +81,7 @@ export function DownloadList({
       onContentSizeChange={onContentSizeChange}
       onScrollBeginDrag={onScrollBeginDrag}
       contentContainerStyle={[styles.content, contentContainerStyle]}
+      automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     />

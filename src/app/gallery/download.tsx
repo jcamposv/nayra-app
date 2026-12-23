@@ -655,6 +655,7 @@ export default function DownloadScreen() {
         footer={footer}
         renderItem={renderPhoto}
         onViewableItemsChanged={requestVisibleThumbs}
+        automaticallyAdjustKeyboardInsets={isTablet && !ready}
         {...resultScroll}
       />
     </SafeAreaView>
