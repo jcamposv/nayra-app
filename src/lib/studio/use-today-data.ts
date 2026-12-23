@@ -12,8 +12,12 @@ export function useTodayData(
   sessionCurrent: () => boolean,
   load: () => Promise<TodayState>,
 ) {
+  // El reloj cambia fuera del render. Actualizar el día desde la lectura
+  // evita que el compilador lo memorice solo por la zona del estudio.
   const [result, setResult] = useState<{ key: string; day: string; state: TodayState } | null>(null);
-  const [loadingFor, setLoadingFor] = useState<{ key: string; day: string } | null>(null);
+  const [loadingFor, setLoadingFor] = useState<{ key: string | null; day: string }>(
+    () => ({ key: null, day: dateKeyInZone(new Date(), timeZone) }),
+  );
   const inFlight = useRef<{ key: string; day: string; request: Promise<void> } | null>(null);
   const refresh = useCallback(() => {
     if (!key || !active || !sessionCurrent()) return;
@@ -37,7 +41,7 @@ export function useTodayData(
     }).finally(() => {
       if (inFlight.current?.request !== request) return;
       inFlight.current = null;
-      setLoadingFor(null);
+      setLoadingFor({ key: null, day: dateKeyInZone(new Date(), timeZone) });
     });
     inFlight.current = { key, day, request };
     return request;
@@ -47,15 +51,15 @@ export function useTodayData(
     void refresh();
     return () => {
       inFlight.current = null;
-      setLoadingFor(null);
+      setLoadingFor((previous) => ({ ...previous, key: null }));
     };
   }, [key, refresh]);
 
-  const day = dateKeyInZone(new Date(), timeZone);
+  const { day } = loadingFor;
   return {
     day,
     state: key && result?.key === key && result.day === day ? result.state : undefined,
-    loading: active && loadingFor?.key === key && loadingFor.day === day,
+    loading: active && key !== null && loadingFor.key === key,
     refresh,
   };
 }
