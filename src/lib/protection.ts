@@ -60,7 +60,12 @@ export function useCaptureProtection(onScreenshot?: () => void, enabled = true):
     if (!enabled) return;
     void ScreenCapture.preventScreenCaptureAsync(KEY);
     return () => {
-      void ScreenCapture.allowScreenCaptureAsync(KEY);
+      void ScreenCapture.allowScreenCaptureAsync(KEY).catch((cause: unknown) => {
+        // Android puede destruir la actividad antes de que se desmonte la galería.
+        const activityGone = Platform.OS === "android" && cause instanceof Error &&
+          cause.message.includes("The current activity is no longer available");
+        if (!activityGone) console.warn("No se pudo terminar la protección de capturas");
+      });
     };
   }, [enabled]);
 
