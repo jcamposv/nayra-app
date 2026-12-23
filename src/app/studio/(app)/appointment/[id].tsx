@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { getLocales } from "expo-localization";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react-native";
 
@@ -136,6 +137,7 @@ function AppointmentForm({ id, date, existing, availableTypes, me }: {
   const timeZone = me.studio.timezone;
   const currentCurrency = currencyCode(me.studio.currency);
   const [currency] = useState(currentCurrency);
+  const [keyboardSeparator] = useState(() => getLocales()[0]?.decimalSeparator);
   const finance = me.modules.finance;
   const isNew = id === "new";
   const mode = isNew ? "create" : existing && supportsPartialEdit(existing) ? "patch" : "replace";
@@ -161,7 +163,7 @@ function AppointmentForm({ id, date, existing, availableTypes, me }: {
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [initialPrice] = useState(() => currency === null
     ? ""
-    : centsToInput(existing?.priceCents ?? null, currency, i18n.language));
+    : centsToInput(existing?.priceCents ?? null, currency, i18n.language, keyboardSeparator));
   const [price, setPrice] = useState(initialPrice);
   const [deposit, setDeposit] = useState("");
   const amounts = useMemo(() => prepareAppointmentAmounts({
@@ -206,7 +208,7 @@ function AppointmentForm({ id, date, existing, availableTypes, me }: {
     if (!amounts.ok) {
       const displayCurrency = currency ?? "USD";
       const example = centsToInput(
-        minorUnits(displayCurrency) === 0 ? 1500 : 150050, displayCurrency, i18n.language,
+        minorUnits(displayCurrency) === 0 ? 1500 : 150050, displayCurrency, i18n.language, keyboardSeparator,
       );
       errors[amounts.field] = t(`studio.appointment.errors.${amounts.error}`, {
         example,
@@ -310,7 +312,7 @@ function AppointmentForm({ id, date, existing, availableTypes, me }: {
       setPending(false);
     }
   }, [
-    title, end, start, day, currency, i18n.language, amounts, isNew, mode, timeZone, typeId, clientName,
+    title, end, start, day, currency, i18n.language, keyboardSeparator, amounts, isNew, mode, timeZone, typeId, clientName,
     clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
     existing, t, close, errorText,
   ]);

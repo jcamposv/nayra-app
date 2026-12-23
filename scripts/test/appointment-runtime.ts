@@ -6,6 +6,7 @@ const id = "appt-1";
 const appointment = {
   id, title: "Retratos", startsAt: "2026-12-23T16:00:00Z", endsAt: "2026-12-23T17:00:00Z",
   status: "scheduled", mapsUrl: null, priceCents: 15000, paidCents: 2500,
+  clientName: null, clientEmail: null, clientPhone: null, location: null, notes: null, typeId: null,
 } as Appointment;
 const profile = (currency: string) => ({
   user: { id: "owner" }, studio: { id: "studio", timezone: "UTC", currency }, modules: { finance: true },
@@ -15,6 +16,14 @@ let cached: Appointment | null = appointment;
 export const changes: unknown[] = [];
 export const setCurrency = (currency: string) => { me = profile(currency); };
 export const emptyCache = () => { cached = null; };
+let locale = { languageTag: "en-US", decimalSeparator: "." };
+export const setPriceFixture = (currency: string, languageTag: string, decimalSeparator: string) => {
+  me = profile(currency);
+  startsAt = undefined;
+  cached = { ...appointment, priceCents: 150050 };
+  locale = { languageTag, decimalSeparator };
+};
+export const getLocales = () => [locale];
 
 export const useStudio = () => ({ me });
 let startsAt: string | undefined;
@@ -67,7 +76,7 @@ export const cancelAppointment = patchAppointment;
 export class StudioApiError extends Error {}
 
 const adapters = new Set([
-  "react-native", "expo-router", "react-i18next", "lucide-react-native", "@/api/studio",
+  "react-native", "expo-router", "expo-localization", "react-i18next", "lucide-react-native", "@/api/studio",
   "@/components/button", "@/components/studio/pickers", "@/components/studio/ui",
   "@/lib/studio/appointment-cache", "@/lib/studio/studio-context", "@/lib/studio/confirm",
   "@/lib/studio/use-resource", "@/lib/layout", "@/lib/theme",
