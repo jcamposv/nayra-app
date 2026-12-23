@@ -66,8 +66,7 @@
     "ios": "expo run:ios",
     "lint": "expo lint",
     "test": "node --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit",
-    "eas-build-post-install": "node scripts/check-expo-sharing-patch.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "private": true
 }
