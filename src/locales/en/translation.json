@@ -183,18 +183,20 @@
   "studio": {
     "today": {
       "title": "What to do today",
-      "loading": "Loading today’s tasks",
-      "expiring": "Gallery expires on {{date}}",
+      "expiring": "Gallery expires {{date}}",
       "missingFinals": "Edited photos to upload",
       "balance": "Outstanding balance of {{amount}}",
       "conversation": "Review conversation · Last message on {{date}}",
       "unopened": "Unopened gallery",
       "openGallery": "Open gallery",
-      "openFinance": "Open Finance",
-      "openConversation": "Open conversation",
       "partial": "Some tasks couldn’t load. Try again.",
       "failed": "We couldn’t load today’s tasks.",
-      "whatsappError": "Couldn’t open WhatsApp. Check that it’s installed."
+      "whatsappError": "We couldn’t open the WhatsApp link.",
+      "openAppointment": "View appointment",
+      "appointmentUnavailable": "We couldn’t find the appointment.",
+      "whatsapp": "Message on WhatsApp",
+      "whatsappHint": "Opens a draft for you to review and send.",
+      "conversationUnavailable": "Review it in Nayra on your computer."
     },
     "common": {
       "back": "Back",

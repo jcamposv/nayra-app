@@ -70,7 +70,10 @@
   },
   "studio": {
     "today": {
-      "whatsappError": "No se ha podido abrir WhatsApp. Comprueba que esté instalado."
+      "whatsappError": "No se ha podido abrir el enlace de WhatsApp.",
+      "partial": "No se han podido cargar algunas acciones. Vuelve a intentarlo.",
+      "failed": "No hemos podido cargar las acciones de hoy.",
+      "conversationUnavailable": "Revísala en Nayra desde tu ordenador."
     },
     "common": {
       "done": "Hecho"

@@ -1,48 +1,55 @@
-import { useCallback, useContext, useRef, useState } from "react";
+import { useContext, useEffect } from "react";
 import { AppState } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useIsFocused } from "expo-router";
 
 import { getToday } from "@/api/studio";
 import { StudioContentVisible } from "@/components/studio/studio-modal";
 import { useStudio } from "@/lib/studio/studio-context";
-import type { TodayState } from "@/lib/studio/today";
+import { addDays, dateKeyInZone, zonedTimeToUtc } from "@/lib/studio/tz";
+import { useTodayData } from "@/lib/studio/use-today-data";
 
 export function useToday() {
-  const { me, sessionCurrent } = useStudio();
+  const { me, sessionCurrent, recovery } = useStudio();
   const visible = useContext(StudioContentVisible);
+  const focused = useIsFocused();
   const key = me ? `${me.user.id}:${me.studio.id}` : null;
-  const [result, setResult] = useState<{ key: string; state: TodayState } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const inFlight = useRef<Promise<void> | null>(null);
+  const timeZone = me?.studio.timezone ?? "UTC";
+  const active = visible && focused && key !== null;
+  const { state, loading, refresh } = useTodayData(key, active, sessionCurrent, getToday);
 
-  const refresh = useCallback(() => {
-    if (!key || !visible || !sessionCurrent()) return;
-    if (inFlight.current) return inFlight.current;
-    setLoading(true);
-    const request = getToday().then((state) => {
-      if (inFlight.current !== request || !sessionCurrent()) return;
-      setResult({ key, state });
-      setLoading(false);
-    }).finally(() => {
-      if (inFlight.current === request) inFlight.current = null;
-    });
-    inFlight.current = request;
-    return request;
-  }, [key, visible, sessionCurrent]);
+  useEffect(() => {
+    if (active && recovery?.source === "network") void refresh();
+  }, [active, recovery, refresh]);
 
-  useFocusEffect(useCallback(() => {
-    if (!visible) return;
-    void refresh();
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout>;
     let previous = AppState.currentState;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && previous !== "active") void refresh();
-      previous = state;
+    function scheduleMidnight() {
+      clearTimeout(timer);
+      const now = new Date();
+      const day = dateKeyInZone(now, timeZone);
+      const midnight = zonedTimeToUtc(addDays(day, 1), 0, timeZone);
+      timer = setTimeout(() => {
+        if (dateKeyInZone(new Date(), timeZone) !== day) void refresh();
+        scheduleMidnight();
+      }, Math.max(60_000, midnight.getTime() - now.getTime()));
+    }
+    if (previous === "active" || previous === null) scheduleMidnight();
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active" && previous !== "active") {
+        void refresh();
+        scheduleMidnight();
+      } else if (next !== "active") {
+        clearTimeout(timer);
+      }
+      previous = next;
     });
     return () => {
       subscription.remove();
-      inFlight.current = null;
+      clearTimeout(timer);
     };
-  }, [visible, refresh]));
+  }, [active, refresh, timeZone]);
 
-  return { state: result?.key === key ? result?.state : undefined, loading: visible && loading, refresh };
+  return { state, loading, refresh, waitingForFirst: active && state === undefined };
 }

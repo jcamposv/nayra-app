@@ -1,5 +1,5 @@
 import { StudioApiError } from "../../api/studio-transport.ts";
-import { dateKeyInZone } from "./tz.ts";
+import { withinTimeout } from "../with-timeout.ts";
 
 type TodayItem = {
   id: string;
@@ -15,34 +15,44 @@ export type TodayAction = TodayItem & (
   | { kind: "conversation"; lastInboundAt: string }
 );
 
-type TodayResponse = {
-  actions: (TodayAction | { kind: string })[];
-  unavailable: string[];
-};
-
-type TodayData = { actions: TodayAction[]; incomplete: boolean };
-
 export type TodayState =
   | { kind: "hidden" }
   | { kind: "failed" }
-  | { kind: "ready"; data: TodayData };
+  | { kind: "ready"; data: { actions: TodayAction[]; incomplete: boolean } };
 
-function isKnownAction(action: TodayResponse["actions"][number]): action is TodayAction {
-  return (
-    action.kind === "expiring" ||
-    action.kind === "missingFinals" ||
-    action.kind === "balance" ||
-    action.kind === "conversation" ||
-    action.kind === "unopened"
-  );
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function loadToday(request: () => Promise<TodayResponse>): Promise<TodayState> {
+const isText = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const isDate = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
+
+function isKnownAction(action: unknown): action is TodayAction {
+  if (!isObject(action) || typeof action.id !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action.id) ||
+      !isText(action.title) || !(action.clientName === null || isText(action.clientName)) ||
+      !(action.whatsappUrl === null || typeof action.whatsappUrl === "string")) return false;
+
+  switch (action.kind) {
+    case "expiring": return isDate(action.expiresAt);
+    case "missingFinals":
+    case "unopened": return action.expiresAt === null || isDate(action.expiresAt);
+    case "conversation": return isDate(action.lastInboundAt);
+    case "balance":
+      return isDate(action.startsAt) && typeof action.dueCents === "number" &&
+        Number.isSafeInteger(action.dueCents) && action.dueCents > 0 &&
+        typeof action.currency === "string" && /^[A-Z]{3}$/.test(action.currency);
+    default: return false;
+  }
+}
+
+export async function loadToday(request: () => Promise<unknown>): Promise<TodayState> {
   try {
-    const response = await request();
-    const actions = response.actions.filter(isKnownAction).slice(0, 5);
-    // Basta saber que alguna fuente falló, aunque el servidor agregue fuentes.
-    const incomplete = response.unavailable.length > 0;
+    const response = await withinTimeout(request(), 4000, null);
+    if (!isObject(response)) return { kind: "failed" };
+    const actions = Array.isArray(response.actions) ? response.actions.filter(isKnownAction).slice(0, 5) : [];
+    const incomplete = Array.isArray(response.unavailable) && response.unavailable.length > 0;
     return actions.length || incomplete
       ? { kind: "ready", data: { actions, incomplete } }
       : { kind: "hidden" };
@@ -55,43 +65,24 @@ export async function loadToday(request: () => Promise<TodayResponse>): Promise<
   }
 }
 
-export function todayDestination(action: TodayAction, timeZone: string) {
-  if (action.kind === "balance") {
-    const month = dateKeyInZone(new Date(action.startsAt), timeZone).slice(0, 7);
-    return { web: true, path: `/finance?m=${month}` } as const;
+export function todayDestination(action: TodayAction) {
+  switch (action.kind) {
+    case "balance":
+      return { pathname: "/studio/appointment/[id]", params: { id: action.id, startsAt: action.startsAt } } as const;
+    case "conversation":
+      return null;
+    default:
+      return { pathname: "/studio/gallery/[id]", params: { id: action.id } } as const;
   }
-  if (action.kind === "conversation") {
-    return { web: true, path: `/assistant?conversation=${encodeURIComponent(action.id)}` } as const;
-  }
-  return { web: false, path: `/studio/gallery/${encodeURIComponent(action.id)}` } as const;
 }
 
-export function todayWhatsAppLink(value: string | null) {
-  if (!value?.startsWith("https://wa.me/")) return null;
+export function todayWhatsAppLink(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("https://wa.me/") || value.includes("\\")) return null;
   try {
     const url = new URL(value);
     if (url.origin !== "https://wa.me" || !/^\/\d*\/?$/.test(url.pathname)) return null;
-    const phone = url.pathname.replaceAll("/", "");
-    const text = encodeURIComponent(url.searchParams.get("text") ?? "");
-    return {
-      web: url.href,
-      native: `whatsapp://send?phone=${phone}&text=${text}`,
-    };
+    return value;
   } catch {
     return null;
   }
-}
-
-const moneyFormatters = new Map<string, Intl.NumberFormat>();
-
-/** El contrato de Hoy usa la unidad menor de cada moneda. */
-export function formatTodayBalance(amount: number, currency: string, locale: string): string {
-  const key = `${locale}|${currency}`;
-  let format = moneyFormatters.get(key);
-  if (!format) {
-    format = new Intl.NumberFormat(locale, { style: "currency", currency });
-    moneyFormatters.set(key, format);
-  }
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(amount / 10 ** digits);
 }

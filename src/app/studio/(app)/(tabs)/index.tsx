@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { listGalleries, type StudioGallery } from "@/api/studio";
 import { Button } from "@/components/button";
-import { TodayCard } from "@/components/studio/today-card";
+import { TodayCard, TodayCardBoundary } from "@/components/studio/today-card";
 import { GalleryRow } from "@/components/studio/gallery-row";
 import { LoadingState, MessageState, Notice, ScreenHeader } from "@/components/studio/ui";
 import {
@@ -22,6 +22,7 @@ import { useToday } from "@/lib/studio/use-today";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
+const NO_GALLERIES: StudioGallery[] = [];
 
 /** Tope del endpoint: re-firmar portadas recorre la lista en pocos viajes. */
 const COVER_PAGE = 200;
@@ -243,36 +244,29 @@ export default function StudioGalleriesScreen() {
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
 
-  const header = (
+  const initialLoading = loading || (!error && today.waitingForFirst);
+  const header = useMemo(() => (
     <View>
-      <ScreenHeader
-        title={t("studio.galleries.title")}
-        subtitle={me?.studio.name}
-        right={today.loading && !today.state ? (
-          <ActivityIndicator
-            color={colors.muted}
-            accessibilityLabel={t("studio.today.loading")}
-            accessibilityRole="progressbar"
+      <ScreenHeader title={t("studio.galleries.title")} subtitle={me?.studio.name} />
+      {me && !initialLoading ? (
+        <TodayCardBoundary key={me.studio.id}>
+          <TodayCard
+            state={today.state}
+            timeZone={me.studio.timezone}
+            loading={today.loading}
+            onRetry={today.refresh}
           />
-        ) : null}
-      />
-      {me ? (
-        <TodayCard
-          state={today.state}
-          timeZone={me.studio.timezone}
-          loading={today.loading}
-          onRetry={() => void today.refresh()}
-        />
+        </TodayCardBoundary>
       ) : null}
       <PushInvite />
       <View style={styles.rule} />
     </View>
-  );
+  ), [initialLoading, me, t, today.state, today.loading, today.refresh]);
 
   return (
     <View style={styles.root}>
       <FlashList
-        data={items}
+        data={initialLoading ? NO_GALLERIES : items}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <GalleryRow gallery={item} onOpen={open} />}
         ListHeaderComponent={
@@ -282,7 +276,7 @@ export default function StudioGalleriesScreen() {
           </View>
         }
         ListEmptyComponent={
-          loading ? (
+          initialLoading ? (
             <LoadingState />
           ) : error ? (
             <MessageState
@@ -310,7 +304,7 @@ export default function StudioGalleriesScreen() {
             </View>
           ) : null
         }
-        onEndReached={() => void loadMore()}
+        onEndReached={initialLoading ? undefined : () => void loadMore()}
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl

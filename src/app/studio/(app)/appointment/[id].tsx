@@ -7,6 +7,9 @@ import { X } from "lucide-react-native";
 import {
   cancelAppointment,
   createAppointment,
+  listAppointments,
+  type Appointment,
+  type AppointmentType,
   patchAppointment,
   StudioApiError,
   updateAppointment,
@@ -18,6 +21,7 @@ import {
   Chip,
   Field,
   IconButton,
+  LoadingState,
   MessageState,
   Notice,
   ScreenHeader,
@@ -45,7 +49,7 @@ import {
   type DateKey,
 } from "@/lib/studio/tz";
 import { confirmAction, informThen } from "@/lib/studio/confirm";
-import { useErrorText } from "@/lib/studio/use-resource";
+import { useErrorText, useResource } from "@/lib/studio/use-resource";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, NEUTRAL_TYPE_COLOR, spacing } from "@/lib/theme";
 
@@ -57,7 +61,43 @@ type Picker = "date" | "start" | "end" | null;
  * manda todo lo que muestra el formulario.
  */
 export default function StudioAppointmentScreen() {
-  const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
+  const { id, date, startsAt } = useLocalSearchParams<{ id: string; date?: string; startsAt?: string }>();
+  if (id !== "new" && startsAt) return <AppointmentFromToday key={id} id={id} startsAt={startsAt} />;
+  return <AppointmentForm key={id} id={id} date={date} existing={id === "new" ? null : recallAppointment(id)} />;
+}
+
+function AppointmentFromToday({ id, startsAt }: { id: string; startsAt: string }) {
+  const { t } = useTranslation();
+  const { me } = useStudio();
+  const errorText = useErrorText();
+  const { data, loading, error, reload } = useResource(async () => {
+    const start = Date.parse(startsAt);
+    if (!Number.isFinite(start)) return null;
+    // La API no tiene GET /appointments/:id. Buscar alrededor del inicio
+    // con el mismo endpoint de Agenda y comprobar el ID exacto.
+    const result = await listAppointments(new Date(start - 60_000).toISOString(), new Date(start + 60_000).toISOString());
+    const appointment = result.appointments.find((item) => item.id === id);
+    return appointment ? { appointment, types: result.types } : null;
+  }, `${me?.user.id}:${me?.studio.id}:${id}:${startsAt}`);
+
+  if (data) return <AppointmentForm id={id} existing={data.appointment} availableTypes={data.types} />;
+  return (
+    <View style={styles.root}>
+      <ScreenHeader title={t("studio.today.openAppointment")} back />
+      {loading ? <LoadingState /> : (
+        <MessageState title={t("studio.errors.loadTitle")} body={error ? errorText(error) : t("studio.today.appointmentUnavailable")}
+          actionLabel={t("studio.common.retry")} onAction={reload} />
+      )}
+    </View>
+  );
+}
+
+function AppointmentForm({ id, date, existing, availableTypes }: {
+  id: string;
+  date?: string;
+  existing: Appointment | null;
+  availableTypes?: AppointmentType[];
+}) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const { me } = useStudio();
@@ -66,8 +106,7 @@ export default function StudioAppointmentScreen() {
   const currency = me?.studio.currency ?? "USD";
   const finance = me?.modules.finance ?? false;
   const isNew = id === "new";
-  const existing = useMemo(() => (isNew ? null : recallAppointment(id)), [id, isNew]);
-  const types = useMemo(() => recallTypes(), []);
+  const types = useMemo(() => availableTypes ?? recallTypes(), [availableTypes]);
   const today = dateKeyInZone(new Date(), timeZone);
 
   const initialDay: DateKey = existing

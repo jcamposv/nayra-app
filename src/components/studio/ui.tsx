@@ -355,10 +355,20 @@ export function MessageState({
 }
 
 /** Aviso en línea: error (destructivo) o advertencia (texto en tinta). */
-export function Notice({ text, tone = "warning" }: { text: string; tone?: "warning" | "error" }) {
+export function Notice({ text, tone = "warning", announce = false }: {
+  text: string;
+  tone?: "warning" | "error";
+  announce?: boolean;
+}) {
+  useEffect(() => {
+    if (announce && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+  }, [announce, text]);
   return (
     <View style={[styles.notice, tone === "error" && styles.noticeError]} accessibilityRole="alert">
-      <Text style={[styles.noticeText, tone === "error" && styles.noticeTextError]}>{text}</Text>
+      <Text
+        style={[styles.noticeText, tone === "error" && styles.noticeTextError]}
+        accessibilityLiveRegion={announce ? "polite" : undefined}
+      >{text}</Text>
     </View>
   );
 }

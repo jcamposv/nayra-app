@@ -1,54 +1,40 @@
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Component, memo, type ReactNode } from "react";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { useTranslation } from "react-i18next";
 
-import { API_BASE } from "@/api/studio";
 import { Notice, Section } from "@/components/studio/ui";
-import { formatDate, formatDateTime } from "@/lib/studio/format";
+import { formatDateTime } from "@/lib/studio/format";
 import { studioAlert } from "@/lib/studio/studio-alert";
 import {
-  formatTodayBalance,
   todayDestination,
   todayWhatsAppLink,
   type TodayAction,
   type TodayState,
 } from "@/lib/studio/today";
+import { formatMoney } from "@/lib/studio/money";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 function TodayActionRow({ action, timeZone }: { action: TodayAction; timeZone: string }) {
   const { t, i18n } = useTranslation();
-  const destination = todayDestination(action, timeZone);
+  const destination = todayDestination(action);
   const whatsApp = todayWhatsAppLink(action.whatsappUrl);
   const values = {
     date: action.kind === "expiring"
-      ? formatDate(action.expiresAt, timeZone)
+      ? formatDateTime(action.expiresAt, timeZone)
       : action.kind === "conversation" ? formatDateTime(action.lastInboundAt, timeZone) : "",
     amount: action.kind === "balance"
-      ? formatTodayBalance(action.dueCents, action.currency, i18n.language)
+      ? formatMoney(action.dueCents, action.currency, i18n.language)
       : "",
   };
   const detail = [
     action.clientName === action.title ? null : action.clientName,
     t(`studio.today.${action.kind}`, values),
   ].filter(Boolean).join(" · ");
-  const openLabel = t(action.kind === "balance"
-    ? "studio.today.openFinance"
-    : action.kind === "conversation" ? "studio.today.openConversation" : "studio.today.openGallery");
-
-  function open() {
-    if (destination.web) {
-      void WebBrowser.openBrowserAsync(`${API_BASE}${destination.path}`).catch(() => {
-        studioAlert(openLabel, t("errors.generic"), t("studio.common.close"), () => {});
-      });
-    } else {
-      router.push(destination.path);
-    }
-  }
-
   function openWhatsApp() {
     if (!whatsApp) return;
-    void Linking.openURL(Platform.OS === "web" ? whatsApp.web : whatsApp.native).catch(() => {
+    void Linking.openURL(whatsApp).catch(() => {
+      console.warn("No se pudo abrir el enlace de WhatsApp");
       studioAlert("WhatsApp", t("studio.today.whatsappError"), t("studio.common.close"), () => {});
     });
   }
@@ -57,19 +43,34 @@ function TodayActionRow({ action, timeZone }: { action: TodayAction; timeZone: s
     <View style={styles.row}>
       <Text style={styles.title}>{action.title}</Text>
       <Text style={styles.detail}>{detail}</Text>
+      {action.kind === "conversation" && !whatsApp ? (
+        <Text style={styles.detail}>{t("studio.today.conversationUnavailable")}</Text>
+      ) : null}
       <View style={styles.actions}>
-        <TodayButton label={openLabel} context={action.title} onPress={open} />
+        {destination ? (
+          <TodayButton
+            label={t(action.kind === "balance" ? "studio.today.openAppointment" : "studio.today.openGallery")}
+            context={action.title}
+            onPress={() => router.push(destination)}
+          />
+        ) : null}
         {whatsApp ? (
-          <TodayButton label="WhatsApp" context={action.title} onPress={openWhatsApp} />
+          <TodayButton
+            label={t("studio.today.whatsapp")}
+            context={action.title}
+            hint={t("studio.today.whatsappHint")}
+            onPress={openWhatsApp}
+          />
         ) : null}
       </View>
     </View>
   );
 }
 
-function TodayButton({ label, context, onPress, disabled = false }: {
+function TodayButton({ label, context, hint, onPress, disabled = false }: {
   label: string;
   context?: string;
+  hint?: string;
   onPress: () => void;
   disabled?: boolean;
 }) {
@@ -77,6 +78,7 @@ function TodayButton({ label, context, onPress, disabled = false }: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={context ? `${label}, ${context}` : label}
+      accessibilityHint={hint}
       accessibilityState={{ disabled, busy: disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -87,7 +89,7 @@ function TodayButton({ label, context, onPress, disabled = false }: {
   );
 }
 
-export function TodayCard({ state, timeZone, loading, onRetry }: {
+export const TodayCard = memo(function TodayCard({ state, timeZone, loading, onRetry }: {
   state: TodayState | undefined;
   timeZone: string;
   loading: boolean;
@@ -108,12 +110,24 @@ export function TodayCard({ state, timeZone, loading, onRetry }: {
       ))}
       {warning ? (
         <View style={styles.warning}>
-          <Notice text={warning} />
+          <Notice text={warning} announce />
           <TodayButton label={t("studio.common.retry")} onPress={onRetry} disabled={loading} />
         </View>
       ) : null}
     </Section>
   );
+});
+
+export class TodayCardBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 const styles = StyleSheet.create({
