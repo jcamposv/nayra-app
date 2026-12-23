@@ -84,9 +84,6 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
   const existing = useMemo(() => (isNew ? null : recallAppointment(id)), [id, isNew]);
   const mode = isNew ? "create" : existing && supportsPartialEdit(existing) ? "patch" : "replace";
   const moneyAvailable = currency !== null && currentCurrency !== null;
-  const currencyNotice = !moneyAvailable && (finance || mode === "replace")
-    ? t("studio.appointment.errors.currencyUnavailable")
-    : null;
   const types = useMemo(() => recallTypes(), []);
   const today = dateKeyInZone(new Date(), timeZone);
 
@@ -111,6 +108,16 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
     : centsToInput(existing?.priceCents ?? null, currency, i18n.language));
   const [price, setPrice] = useState(initialPrice);
   const [deposit, setDeposit] = useState("");
+  const amounts = useMemo(() => prepareAppointmentAmounts({
+    currency, currentCurrency, finance, mode, price, initialPrice,
+    previousPrice: existing?.priceCents ?? null, deposit,
+  }), [currency, currentCurrency, finance, mode, price, initialPrice, existing?.priceCents, deposit]);
+  const currencyBlocksSave = !amounts.ok && amounts.error === "currencyUnavailable";
+  const currencyNotice = finance && !moneyAvailable
+    ? t(currencyBlocksSave
+      ? "studio.appointment.errors.currencyUnavailableReplace"
+      : "studio.appointment.errors.currencyUnavailable")
+    : null;
   const [sendEmail, setSendEmail] = useState(false);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
   const [picker, setPicker] = useState<Picker>(null);
@@ -130,7 +137,6 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
 
   const submit = useCallback(async () => {
     setError(null);
-    const amounts = prepareAppointmentAmounts({ currency, currentCurrency, finance, mode, price, initialPrice, deposit });
     if (!amounts.ok && amounts.field === "currency") {
       setFieldErrors({});
       if (amounts.error !== "currencyUnavailable") setError(t("studio.appointment.errors.currencyChanged"));
@@ -248,7 +254,7 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
       setPending(false);
     }
   }, [
-    title, end, start, day, finance, currency, currentCurrency, i18n.language, price, initialPrice, deposit, isNew, mode, timeZone, typeId, clientName,
+    title, end, start, day, currency, i18n.language, amounts, isNew, mode, timeZone, typeId, clientName,
     clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
     existing, t, close, errorText,
   ]);
@@ -399,19 +405,21 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
               {finance ? (
                 <>
                   <Field
-                    label={t("studio.appointment.price", { currency: currency ?? "USD" })}
-                    value={price}
+                    label={moneyAvailable ? t("studio.appointment.price", { currency }) : t("studio.appointment.priceWithoutCurrency")}
+                    value={moneyAvailable ? price : ""}
+                    placeholder={moneyAvailable ? undefined : "—"}
                     editable={moneyAvailable}
                     onChangeText={setPrice}
                     keyboardType="decimal-pad"
                     {...NO_AUTOFILL}
                     error={moneyAvailable ? (fieldErrors.price ?? fieldErrors.priceCents) : undefined}
-                    hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency ?? "USD", i18n.language) }) : null}
+                    hint={currency && moneyAvailable && existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency, i18n.language) }) : null}
                   />
                   {isNew ? (
                     <Field
-                      label={t("studio.appointment.deposit", { currency: currency ?? "USD" })}
-                      value={deposit}
+                      label={moneyAvailable ? t("studio.appointment.deposit", { currency }) : t("studio.appointment.depositWithoutCurrency")}
+                      value={moneyAvailable ? deposit : ""}
+                      placeholder={moneyAvailable ? undefined : "—"}
                       editable={moneyAvailable}
                       onChangeText={setDeposit}
                       keyboardType="decimal-pad"
@@ -447,7 +455,7 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
             label={pending ? t("studio.common.saving") : t("studio.common.save")}
             onPress={() => void submit()}
             loading={pending}
-            disabled={!moneyAvailable && mode === "replace"}
+            disabled={currencyBlocksSave}
           />
           {!isNew && !cancelled ? (
             <Button label={t("studio.appointment.cancelAction")} variant="ghost" onPress={cancel} disabled={pending} />

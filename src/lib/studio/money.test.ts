@@ -57,7 +57,7 @@ it("round trips each minor unit at the supported bounds and across locales", () 
 const money = (changes: Partial<Parameters<typeof prepareAppointmentAmounts>[0]> = {}) =>
   prepareAppointmentAmounts({
     currency: "CLP", currentCurrency: "CLP", finance: true, mode: "create",
-    initialPrice: "", price: "15000", deposit: "5000", ...changes,
+    initialPrice: "", previousPrice: null, price: "15000", deposit: "5000", ...changes,
   });
 
 it("omits money without a valid currency and blocks legacy replacement", () => {
@@ -73,6 +73,7 @@ it("omits money without a valid currency and blocks legacy replacement", () => {
     });
     assert.match(formatMoney(1500000, invalid, "en"), /\$15,000\.00/);
   }
+  // Nayra acepta cualquier código ISO de tres letras bien formado, también XXX.
   for (const [input, code] of [["clp", "CLP"], ["usd", "USD"], ["XXX", "XXX"]]) {
     assert.equal(currencyCode(input), code);
   }
@@ -120,4 +121,19 @@ it("accepts comma and point as decimals in every app language and falls back wit
   }
   context.mock.method(Intl.NumberFormat.prototype, "formatToParts", () => { throw new TypeError(); });
   assert.equal(centsToInput(150050, "USD", "es"), "1500.50");
+});
+
+it("keeps currency out of saves without Finance and protects only legacy PUTs with a price at risk", () => {
+  for (const currentCurrency of [null, "USD"]) {
+    assert.deepEqual(money({ currentCurrency, mode: "replace", finance: false, previousPrice: 15000 }), {
+      ok: true, fields: {},
+    });
+    assert.deepEqual(money({ currentCurrency, mode: "replace", price: "", deposit: "" }), {
+      ok: true, fields: {},
+    });
+    assert.deepEqual(money({ currentCurrency, mode: "replace", price: "", previousPrice: 0 }), {
+      ok: false, field: "currency", error: currentCurrency ? "currencyChanged" : "currencyUnavailable",
+    });
+  }
+  assert.deepEqual(money({ mode: "patch", initialPrice: "15000", price: "15000" }), { ok: true, fields: {} });
 });
