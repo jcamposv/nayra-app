@@ -7,10 +7,14 @@
 /** Formatos que la app de Fotos acepta; el resto (RAW, TIFF…) se salta con un aviso. */
 const PHOTO_EXTENSIONS = new Set(["jpg", "jpeg", "heic", "png"]);
 
-export function extensionOf(name: string): string | null {
+function originalExtensionOf(name: string): string | null {
   const dot = name.lastIndexOf(".");
   if (dot < 0 || dot === name.length - 1) return null;
-  return name.slice(dot + 1).toLowerCase();
+  return name.slice(dot + 1);
+}
+
+export function extensionOf(name: string): string | null {
+  return originalExtensionOf(name)?.toLowerCase() ?? null;
 }
 
 export function isSavableToPhone(name: string): boolean {
@@ -81,10 +85,15 @@ export function albumName(studio: string, gallery: string): string {
  * raros, con su extensión (iOS y Android deducen el tipo por ella). En
  * Android es además el nombre con el que queda en Fotos.
  */
-export function localFileName(name: string, index: number): string {
+export function localFileName(
+  name: string,
+  index: number,
+  extensionCase: "lowercase" | "original" = "lowercase",
+): string {
   const base = clean(name.slice(name.lastIndexOf("/") + 1));
-  const ext = extensionOf(base);
+  const ext = originalExtensionOf(base);
   if (!ext) return `foto-${index + 1}`;
   const stem = base.slice(0, base.length - ext.length - 1).trim();
-  return `${stem || `foto-${index + 1}`}.${ext}`;
+  const extension = extensionCase === "original" ? ext : ext.toLowerCase();
+  return `${stem || `foto-${index + 1}`}.${extension}`;
 }

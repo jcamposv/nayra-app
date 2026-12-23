@@ -26,6 +26,7 @@ import {
   removeSession,
   type StoredSession,
 } from "@/lib/session";
+import { queueThumbnailIds } from "@/lib/thumbnail-queue";
 
 /**
  * Estado de la galería abierta. Concentra lo que la app hace distinto de la
@@ -98,6 +99,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     urlsRef.current = urls;
   }, [urls]);
   const pending = useRef<Set<string>>(new Set());
+  const inFlight = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tokenRef = useRef<string | null>(null);
 
@@ -213,11 +215,14 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   );
 
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async function flush() {
     const token = tokenRef.current;
-    const ids = [...pending.current].slice(0, BATCH_MAX);
-    pending.current.clear();
+    const active = inFlight.current;
+    const queued = [...pending.current].filter((id) => !active.has(id));
+    const ids = queued.slice(-BATCH_MAX).reverse();
+    for (const id of queued) pending.current.delete(id);
     if (!token || ids.length === 0) return;
+    for (const id of ids) active.add(id);
     const merge = (
       entries: { id: string; url: string; expiresAt: string; code?: string }[],
     ) => {
@@ -244,8 +249,10 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       // `missing` son las fotos a las que todavía no se les ha pasado sharp.
       // La ruta de una sola foto las genera al vuelo y desde entonces caen
       // en el camino rápido del lote.
-      for (let i = 0; i < missing.length; i += GENERATE_CONCURRENCY) {
-        const slice = missing.slice(i, i + GENERATE_CONCURRENCY);
+      const missingIds = new Set(missing);
+      const toGenerate = ids.filter((id) => missingIds.has(id));
+      for (let i = 0; i < toGenerate.length; i += GENERATE_CONCURRENCY) {
+        const slice = toGenerate.slice(i, i + GENERATE_CONCURRENCY);
         const generated = await Promise.all(
           slice.map((id) =>
             fetchPreview(token, id, "thumb")
@@ -264,24 +271,32 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         void expire();
       }
       // Cualquier otro fallo se reintenta solo en el próximo scroll.
+    } finally {
+      for (const id of ids) active.delete(id);
+      // Un fallo de imagen puede pedir otra URL mientras se termina el lote.
+      if (timer.current === null && ids.some((id) => pending.current.has(id))) void flush();
     }
   }, [expire]);
+
+  const scheduleFlush = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void flush();
+    }, BATCH_DELAY_MS);
+  }, [flush]);
 
   const ensureUrls = useCallback(
     (ids: string[]) => {
       const deadline = Date.now() + RENEW_MARGIN_MS;
-      let queued = false;
-      for (const id of ids) {
-        const entry = urlsRef.current[id];
-        if (entry && entry.expiresAt > deadline) continue;
-        pending.current.add(id);
-        queued = true;
-      }
-      if (!queued) return;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), BATCH_DELAY_MS);
+      const needed = ids.filter((id) =>
+        !inFlight.current.has(id) && !(urlsRef.current[id]?.expiresAt > deadline),
+      );
+      if (needed.length === 0) return;
+      queueThumbnailIds(pending.current, needed, BATCH_MAX);
+      scheduleFlush();
     },
-    [flush],
+    [scheduleFlush],
   );
 
   const markStale = useCallback(
@@ -292,16 +307,20 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         delete next[id];
         return next;
       });
-      pending.current.add(id);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), BATCH_DELAY_MS);
+      queueThumbnailIds(pending.current, [id], BATCH_MAX);
+      scheduleFlush();
     },
-    [flush],
+    [scheduleFlush],
   );
 
   useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
+    () => {
+      const queued = pending.current;
+      return () => {
+        if (timer.current !== null) clearTimeout(timer.current);
+        timer.current = null;
+        queued.clear();
+      };
     },
     [],
   );

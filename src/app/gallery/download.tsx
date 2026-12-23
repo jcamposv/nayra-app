@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FlatList,
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ListRenderItem,
 } from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -25,7 +26,8 @@ import {
   type Downloads,
 } from "@/api/client";
 import { Button } from "@/components/button";
-import { DownloadPhotoGrid } from "@/components/download-photo-grid";
+import { DownloadList } from "@/components/download-list";
+import { DeliveryTile, SelectableTile } from "@/components/download-photo-tile";
 import { ProtectedLine } from "@/components/protected-line";
 import {
   downloadPhotoKey,
@@ -35,6 +37,7 @@ import {
   type PhotoLink,
   type SaveOutcome,
 } from "@/lib/gallery-download";
+import { downloadTileWidth, tileSelection } from "@/lib/download-photo-layout";
 import { useGallery } from "@/lib/gallery-context";
 import { useLayout } from "@/lib/layout";
 import {
@@ -43,6 +46,8 @@ import {
 } from "@/lib/photo-download-report";
 import { albumName, splitSavable } from "@/lib/save-to-phone";
 import { warnPhotoDelivery } from "@/lib/photo-delivery-log";
+import { useDownloadResultScroll } from "@/lib/use-download-result-scroll";
+import { useDownloadThumbnails } from "@/lib/use-download-thumbnails";
 import { usePhotoDelivery } from "@/lib/use-photo-delivery";
 import {
   colors,
@@ -75,8 +80,7 @@ function isNeedsSelection(cause: unknown): boolean {
   return cause instanceof ApiError && cause.code === "needs_selection";
 }
 
-const COLUMNS = 3;
-const GRID_GAP = spacing.sm;
+const EMPTY_ITEMS: DownloadItem[] = [];
 
 type Links = {
   items: DownloadItem[];
@@ -132,7 +136,7 @@ export default function DownloadScreen() {
   // «Guardar en el teléfono»: selección, progreso y resultado.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
-  const scroll = useRef<ScrollView>(null);
+  const list = useRef<FlatList<DownloadItem>>(null);
   const container = useRef<View>(null);
 
   // La portada de la propia galería: es contenido, no adorno — le dice al
@@ -301,12 +305,12 @@ export default function DownloadScreen() {
     ? removeUnavailableRetries(batch, downloadLinks.byPhoto)
     : null, [batch, downloadLinks]);
 
-  useEffect(() => {
-    if (!outcome && !denied && !error) return;
-    if (!items || progress || sharing) return;
-    const frame = requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
-    return () => cancelAnimationFrame(frame);
-  }, [outcome, denied, error, items, progress, sharing]);
+  const ready = items !== null;
+  const saving = progress !== null;
+  const canShowResult = ready && !saving;
+  const resultScroll = useDownloadResultScroll(
+    list, canShowResult ? batch : null, canShowResult && denied, canShowResult ? error : null,
+  );
 
   const onRedeem = useCallback(async () => {
     if (!session) return;
@@ -344,21 +348,17 @@ export default function DownloadScreen() {
       ),
     [manifest?.photos],
   );
-  const thumbIds = useMemo(
-    () =>
-      (items ?? [])
-        .map((item) => (item.code ? photoIdByCode.get(item.code) : undefined))
-        .filter((id): id is string => Boolean(id)),
-    [items, photoIdByCode],
-  );
-  useEffect(() => {
-    if (thumbIds.length > 0) ensureUrls(thumbIds);
-  }, [thumbIds, ensureUrls]);
+  const getPhotoId = useCallback((item: DownloadItem) =>
+    item.photoId ?? (item.code ? photoIdByCode.get(item.code) : undefined),
+  [photoIdByCode]);
+  const requestVisibleThumbs = useDownloadThumbnails(items ?? EMPTY_ITEMS, getPhotoId, ensureUrls);
 
-  const tileWidth =
-    (contentWidth - spacing.md * 2 - GRID_GAP * (COLUMNS - 1)) / COLUMNS;
-
-  const ready = items !== null;
+  const tileWidth = downloadTileWidth(contentWidth);
+  const tileStyle = useMemo(() => ({ width: tileWidth }), [tileWidth]);
+  const listStyle = useMemo(() => [
+    { maxWidth: contentWidth },
+    isTablet && !ready && styles.centeredForm,
+  ], [contentWidth, isTablet, ready]);
 
   const { savable, skipped } = useMemo(() => splitSavable(items ?? []), [items]);
   const savableKeys = useMemo(
@@ -366,7 +366,6 @@ export default function DownloadScreen() {
     [savable],
   );
   const pickedItems = useMemo(() => savable.filter((item) => picked.has(downloadPhotoKey(item))), [savable, picked]);
-  const saving = progress !== null;
   const busy = preparingSave || saving || sharing !== null;
 
   const togglePicked = useCallback((key: string) => {
@@ -378,6 +377,255 @@ export default function DownloadScreen() {
       return next;
     });
   }, [clearOutcome]);
+
+  const renderPhoto = useCallback<ListRenderItem<DownloadItem>>(({ item, index }) => {
+    const key = downloadPhotoKey(item);
+    const photoId = getPhotoId(item);
+    const props = {
+      item, index, tileStyle, photoId,
+      thumb: photoId ? urls[photoId]?.url : undefined,
+      disabled: busy,
+    };
+
+    return selecting ? (
+      <SelectableTile
+        {...props}
+        selection={tileSelection(key, savableKeys, picked)}
+        onPick={togglePicked}
+      />
+    ) : (
+      <DeliveryTile
+        {...props}
+        sharing={sharing === key}
+        container={container}
+        onOpen={openPhoto}
+        onShare={canShare ? sharePhoto : undefined}
+      />
+    );
+  }, [
+    getPhotoId, tileStyle, urls, busy, selecting, savableKeys, picked,
+    togglePicked, sharing, openPhoto, canShare, sharePhoto,
+  ]);
+
+  const header = (
+    <View style={styles.section}>
+      {/* La portada de la sesión dice de qué son las fotos; sin portada
+          no se pone nada en su lugar. */}
+      {cover && !ready ? (
+        <Image
+          source={{ uri: cover, cacheKey: "gallery-cover" }}
+          contentFit="cover"
+          transition={220}
+          aria-hidden
+          style={styles.cover}
+        />
+      ) : null}
+
+      <View style={styles.heading}>
+        <Text style={styles.title} accessibilityRole="header">
+          {ready ? t("download.ready") : t("download.title")}
+        </Text>
+        {!selecting ? (
+          <Text style={styles.hint}>
+            {t(ready ? "download.readyHint" : "download.hint")}
+            {ready && canShare ? ` ${t("download.share.hint")}` : null}
+          </Text>
+        ) : null}
+      </View>
+
+      {ready ? (
+        <View style={styles.field}>
+          <Text style={styles.label}>{t("download.label")}</Text>
+          <Text style={[styles.input, styles.inputReadOnly]} selectable>
+            {code}
+          </Text>
+        </View>
+      ) : (
+        <>
+          <View style={styles.field}>
+            <Text style={styles.label} nativeID="download-code-label">
+              {t("download.label")}
+            </Text>
+            <TextInput
+              value={code}
+              onChangeText={(value) => {
+                setCode(value.toUpperCase());
+                setError(null);
+                setNeedsSelection(false);
+              }}
+              placeholder={t("download.placeholder")}
+              placeholderTextColor={colors.muted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={20}
+              style={[styles.input, error ? styles.inputError : null]}
+              accessibilityLabelledBy="download-code-label"
+              accessibilityLabel={t("download.label")}
+            />
+            {error ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+          </View>
+
+          {needsSelection ? (
+            <View style={styles.notice} accessibilityRole="alert">
+              <Text style={styles.noticeText}>
+                {t("download.needsSelection.message")}
+              </Text>
+              <Button
+                variant="ghost"
+                label={t("download.needsSelection.action")}
+                onPress={() => router.dismissTo("/gallery")}
+              />
+            </View>
+          ) : null}
+
+          <Button
+            label={pending ? t("download.redeeming") : t("download.redeem")}
+            onPress={() => void onRedeem()}
+            loading={pending}
+            disabled={code.trim().length === 0}
+          />
+        </>
+      )}
+    </View>
+  );
+
+  const footer = items ? (
+    <View style={styles.sectionEnd}>
+      {error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      ) : null}
+
+      <View style={styles.footer}>
+        {savable.length > 0 || saving || outcome || denied ? (
+          <View style={styles.save}>
+            {saving ? (
+              <View
+                style={styles.progress}
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={t("download.save.progressLabel")}
+                accessibilityValue={{
+                  min: 0,
+                  max: progress.total,
+                  now: progress.done,
+                }}
+              >
+                <Text style={styles.noticeText} accessibilityLiveRegion="polite">
+                  {t("download.save.saving", {
+                    done: progress.done,
+                    total: progress.total,
+                  })}
+                </Text>
+                <View style={styles.track}>
+                  <View
+                    style={[
+                      styles.fill,
+                      {
+                        width: `${Math.round((progress.done / progress.total) * 100)}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <Button
+                  variant="ghost"
+                  label={t("download.save.cancel")}
+                  onPress={cancel}
+                />
+              </View>
+            ) : selecting ? (
+              <>
+                <Button
+                  label={t("download.save.selected", {
+                    count: pickedItems.length,
+                  })}
+                  disabled={busy || pickedItems.length === 0}
+                  onPress={() => void saveToPhone(pickedItems)}
+                />
+                <Button
+                  variant="ghost"
+                  label={t("download.save.stopChoosing")}
+                  disabled={busy}
+                  onPress={() => {
+                    resetSelection();
+                    clearOutcome();
+                  }}
+                />
+              </>
+            ) : savable.length > 0 ? (
+              <>
+                <Button
+                  label={t("download.save.all", { count: savable.length })}
+                  disabled={busy}
+                  onPress={() => void saveToPhone(savable)}
+                />
+                {savable.length > 1 ? (
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    label={t("download.save.choose")}
+                    onPress={() => {
+                      setSelecting(true);
+                      clearOutcome();
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+
+            {selecting && !saving ? (
+              <Text style={styles.hint}>{t("download.save.chooseHint")}</Text>
+            ) : null}
+
+            {!saving && (outcome || denied) ? (
+              <View style={styles.notice} accessibilityRole="alert">
+                <Text style={styles.noticeText}>
+                  {denied ? t("download.save.denied") : outcome && outcomeText(outcome, t)}
+                </Text>
+                {denied ? (
+                  <Button
+                    variant="ghost"
+                    label={t("download.save.openSettings")}
+                    onPress={() => void Linking.openSettings()}
+                  />
+                ) : null}
+                {outcome && outcome.failed.length > 0 ? (
+                  <Button
+                    label={t("download.save.retry", { count: outcome.failed.length })}
+                    disabled={busy}
+                    onPress={() => void saveToPhone(outcome.failed, outcome)}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+
+            {skipped.length > 0 ? (
+              <Text style={styles.hint}>
+                {t("download.save.skipped", { count: skipped.length })}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {zipUrl ? (
+          <Button
+            variant={savable.length > 0 ? "ghost" : "primary"}
+            label={t("download.zipAll", { count: items.length })}
+            disabled={busy}
+            onPress={() => void openZip()}
+          />
+        ) : null}
+        <ProtectedLine
+          text={t("protection.downloadHint")}
+          align="start"
+        />
+      </View>
+    </View>
+  ) : null;
 
   return (
     <SafeAreaView ref={container} style={styles.safe} edges={["top", "bottom"]}>
@@ -398,249 +646,18 @@ export default function DownloadScreen() {
         </Pressable>
       </View>
 
-      <ScrollView
-        ref={scroll}
-        contentContainerStyle={[
-          styles.content,
-          { maxWidth: contentWidth },
-          // En tablet el contenido se centra en el hueco: sin esto queda
-          // colgando arriba con media pantalla en blanco debajo.
-          isTablet && styles.centeredFill,
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* La portada de la sesión dice de qué son las fotos; sin portada
-            no se pone nada en su lugar. */}
-        {cover && !ready ? (
-          <Image
-            source={{ uri: cover, cacheKey: "gallery-cover" }}
-            contentFit="cover"
-            transition={220}
-            aria-hidden
-            style={styles.cover}
-          />
-        ) : null}
-
-        <View style={styles.heading}>
-          <Text style={styles.title} accessibilityRole="header">
-            {ready ? t("download.ready") : t("download.title")}
-          </Text>
-          {!selecting ? (
-            <Text style={styles.hint}>
-              {t(ready ? "download.readyHint" : "download.hint")}
-              {ready && canShare ? ` ${t("download.share.hint")}` : null}
-            </Text>
-          ) : null}
-        </View>
-
-        {ready ? (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.label}>{t("download.label")}</Text>
-              <Text style={[styles.input, styles.inputReadOnly]} selectable>
-                {code}
-              </Text>
-            </View>
-
-            <DownloadPhotoGrid
-              items={items}
-              urls={urls}
-              photoIdByCode={photoIdByCode}
-              tileWidth={tileWidth}
-              selecting={selecting}
-              savableKeys={savableKeys}
-              picked={picked}
-              busy={busy}
-              sharing={sharing}
-              canShare={canShare}
-              container={container}
-              onPick={togglePicked}
-              onOpen={openPhoto}
-              onShare={sharePhoto}
-            />
-
-            {error ? (
-              <Text style={styles.error} accessibilityRole="alert">
-                {error}
-              </Text>
-            ) : null}
-
-            <View style={styles.footer}>
-              {savable.length > 0 || saving || outcome || denied ? (
-                <View style={styles.save}>
-                  {saving ? (
-                    <View
-                      style={styles.progress}
-                      accessible
-                      accessibilityRole="progressbar"
-                      accessibilityLabel={t("download.save.progressLabel")}
-                      accessibilityValue={{
-                        min: 0,
-                        max: progress.total,
-                        now: progress.done,
-                      }}
-                    >
-                      <Text style={styles.noticeText} accessibilityLiveRegion="polite">
-                        {t("download.save.saving", {
-                          done: progress.done,
-                          total: progress.total,
-                        })}
-                      </Text>
-                      <View style={styles.track}>
-                        <View
-                          style={[
-                            styles.fill,
-                            {
-                              width: `${Math.round((progress.done / progress.total) * 100)}%`,
-                            },
-                          ]}
-                        />
-                      </View>
-                      <Button
-                        variant="ghost"
-                        label={t("download.save.cancel")}
-                        onPress={cancel}
-                      />
-                    </View>
-                  ) : selecting ? (
-                    <>
-                      <Button
-                        label={t("download.save.selected", {
-                          count: pickedItems.length,
-                        })}
-                        disabled={busy || pickedItems.length === 0}
-                        onPress={() => void saveToPhone(pickedItems)}
-                      />
-                      <Button
-                        variant="ghost"
-                        label={t("download.save.stopChoosing")}
-                        disabled={busy}
-                        onPress={() => {
-                          resetSelection();
-                          clearOutcome();
-                        }}
-                      />
-                    </>
-                  ) : savable.length > 0 ? (
-                    <>
-                      <Button
-                        label={t("download.save.all", { count: savable.length })}
-                        disabled={busy}
-                        onPress={() => void saveToPhone(savable)}
-                      />
-                      {savable.length > 1 ? (
-                        <Button
-                          variant="ghost"
-                          disabled={busy}
-                          label={t("download.save.choose")}
-                          onPress={() => {
-                            setSelecting(true);
-                            clearOutcome();
-                          }}
-                        />
-                      ) : null}
-                    </>
-                  ) : null}
-
-                  {selecting && !saving ? (
-                    <Text style={styles.hint}>{t("download.save.chooseHint")}</Text>
-                  ) : null}
-
-                  {!saving && (outcome || denied) ? (
-                    <View style={styles.notice} accessibilityRole="alert">
-                      <Text style={styles.noticeText}>
-                        {denied ? t("download.save.denied") : outcome && outcomeText(outcome, t)}
-                      </Text>
-                      {denied ? (
-                        <Button
-                          variant="ghost"
-                          label={t("download.save.openSettings")}
-                          onPress={() => void Linking.openSettings()}
-                        />
-                      ) : null}
-                      {outcome && outcome.failed.length > 0 ? (
-                        <Button
-                          label={t("download.save.retry", { count: outcome.failed.length })}
-                          disabled={busy}
-                          onPress={() => void saveToPhone(outcome.failed, outcome)}
-                        />
-                      ) : null}
-                    </View>
-                  ) : null}
-
-                  {skipped.length > 0 ? (
-                    <Text style={styles.hint}>
-                      {t("download.save.skipped", { count: skipped.length })}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-              {zipUrl ? (
-                <Button
-                  variant={savable.length > 0 ? "ghost" : "primary"}
-                  label={t("download.zipAll", { count: items.length })}
-                  disabled={busy}
-                  onPress={() => void openZip()}
-                />
-              ) : null}
-              <ProtectedLine
-                text={t("protection.downloadHint")}
-                align="start"
-              />
-            </View>
-          </>
-        ) : (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.label} nativeID="download-code-label">
-                {t("download.label")}
-              </Text>
-              <TextInput
-                value={code}
-                onChangeText={(value) => {
-                  setCode(value.toUpperCase());
-                  setError(null);
-                  setNeedsSelection(false);
-                }}
-                placeholder={t("download.placeholder")}
-                placeholderTextColor={colors.muted}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                maxLength={20}
-                style={[styles.input, error ? styles.inputError : null]}
-                accessibilityLabelledBy="download-code-label"
-                accessibilityLabel={t("download.label")}
-              />
-              {error ? (
-                <Text style={styles.error} accessibilityRole="alert">
-                  {error}
-                </Text>
-              ) : null}
-            </View>
-
-            {needsSelection ? (
-              <View style={styles.notice} accessibilityRole="alert">
-                <Text style={styles.noticeText}>
-                  {t("download.needsSelection.message")}
-                </Text>
-                <Button
-                  variant="ghost"
-                  label={t("download.needsSelection.action")}
-                  onPress={() => router.dismissTo("/gallery")}
-                />
-              </View>
-            ) : null}
-
-            <Button
-              label={pending ? t("download.redeeming") : t("download.redeem")}
-              onPress={() => void onRedeem()}
-              loading={pending}
-              disabled={code.trim().length === 0}
-            />
-          </>
-        )}
-      </ScrollView>
+      <DownloadList
+        listRef={list}
+        items={items ?? EMPTY_ITEMS}
+        tileWidth={tileWidth}
+        contentContainerStyle={listStyle}
+        header={header}
+        footer={footer}
+        renderItem={renderPhoto}
+        onViewableItemsChanged={requestVisibleThumbs}
+        automaticallyAdjustKeyboardInsets={isTablet && !ready}
+        {...resultScroll}
+      />
     </SafeAreaView>
   );
 }
@@ -655,16 +672,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
-    gap: spacing.lg,
-    width: "100%",
-  },
+  section: { gap: spacing.lg },
+  sectionEnd: { flexGrow: 1, gap: spacing.lg },
   centered: { alignSelf: "center" },
-  centeredFill: { alignSelf: "center", justifyContent: "center" },
+  centeredForm: { justifyContent: "center" },
   cover: { height: 168, backgroundColor: colors.surface },
   heading: { gap: spacing.sm },
   title: {
