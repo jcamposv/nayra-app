@@ -2,7 +2,7 @@
 const ZERO_DECIMAL = new Set(["CLP", "PYG", "JPY", "KRW", "VND", "ISK"]);
 
 export function currencyCode(value: unknown): string | null {
-  return typeof value === "string" && value.length === 3 && /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : null;
+  return typeof value === "string" && /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : null;
 }
 
 export function minorUnits(currency?: string | null): number {
@@ -64,7 +64,7 @@ type PreparedAmounts =
   | { ok: false; field: "currency"; error: "currencyUnavailable" | "currencyChanged" };
 
 export function prepareAppointmentAmounts({
-  currency, currentCurrency, finance, mode, price, initialPrice, deposit,
+  currency, currentCurrency, finance, mode, price, initialPrice, previousPrice, deposit,
 }: {
   currency: string | null;
   currentCurrency: string | null;
@@ -72,19 +72,22 @@ export function prepareAppointmentAmounts({
   mode: "create" | "patch" | "replace";
   price: string;
   initialPrice: string;
+  previousPrice: number | null;
   deposit: string;
 }): PreparedAmounts {
+  if (!finance) return { ok: true, fields: {} };
+  const legacyPriceAtRisk = mode === "replace" && (previousPrice !== null || price.trim() !== "");
   if (!currency || !currentCurrency) {
-    return mode === "replace"
+    return legacyPriceAtRisk
       ? { ok: false, field: "currency", error: "currencyUnavailable" }
       : { ok: true, fields: {} };
   }
 
   const changed = price !== initialPrice || (mode === "create" && deposit.trim() !== "");
-  if (currency !== currentCurrency && (mode === "replace" || (finance && changed))) {
+  if (currency !== currentCurrency && (legacyPriceAtRisk || (mode !== "replace" && changed))) {
     return { ok: false, field: "currency", error: "currencyChanged" };
   }
-  if (!finance || currency !== currentCurrency || (mode === "patch" && !changed)) {
+  if (currency !== currentCurrency || (mode === "patch" && !changed)) {
     return { ok: true, fields: {} };
   }
 

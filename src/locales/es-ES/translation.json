@@ -151,6 +151,7 @@
         "noDecimals": "Esta moneda no admite decimales.",
         "amountMax": "El importe máximo es {{maximum}}.",
         "depositRange": "El anticipo debe ser mayor que cero, requiere un precio y no puede superarlo.",
+        "currencyUnavailableReplace": "No hemos podido leer la moneda del estudio. Para proteger el precio, esta cita no se puede guardar desde la app. Edítala desde Nayra en la web.",
         "currencyUnavailable": "No hemos podido leer la moneda del estudio. Vuelve a abrir la cita para editar los importes.",
         "currencyChanged": "La moneda del estudio ha cambiado. Cierra y vuelve a abrir la cita.",
         "amount": "Escribe un importe válido, por ejemplo {{example}}."
