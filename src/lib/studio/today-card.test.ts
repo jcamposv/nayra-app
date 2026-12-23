@@ -145,3 +145,36 @@ test("the inactive Today header does not start or announce a skeleton at the top
     await act(async () => root.unmount());
   }
 });
+
+test("a failed refresh adds a retry notice only once the gallery list is back at the top", async () => {
+  const current: import("./today.ts").TodayState = {
+    kind: "ready", data: { actions: [{ ...item, kind: "unopened", expiresAt: null }], incomplete: false },
+  };
+  let retried = 0;
+  const onRetry = () => { retried += 1; };
+  const paint = (state: import("./today.ts").TodayState, atTop: boolean) => createElement(TodayListHeader, {
+    state, atTop, active: true, loading: false, timeZone: "UTC", onRetry,
+  });
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(paint(current, true)); });
+  try {
+    const outdated = { ...current, outdated: true } as const;
+    await act(async () => root.update(paint(outdated, false)));
+    const output = () => JSON.stringify(root.toJSON());
+    assert.match(output(), /studio.today.unopened/);
+    assert.doesNotMatch(output(), /studio.today.outdated/);
+    await act(async () => root.update(paint(outdated, true)));
+    assert.match(output(), /studio.today.unopened/);
+    const [notice] = root.root.findAll((node) => String(node.type) === "Notice");
+    assert.equal(notice.props.text, "studio.today.outdated");
+    assert.equal(notice.props.announce, true);
+    const [retry] = root.root.findAll((node) => String(node.type) === "Pressable" &&
+      node.props.accessibilityLabel === "studio.common.retry");
+    await act(async () => retry.props.onPress());
+    assert.equal(retried, 1);
+    await act(async () => root.update(paint(current, true)));
+    assert.doesNotMatch(output(), /studio.today.outdated|studio.common.retry/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

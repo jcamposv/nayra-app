@@ -101,7 +101,7 @@ export const TodayCard = memo(function TodayCard({ state, timeZone, loading, onR
   const actions = state.kind === "ready" ? state.data.actions : [];
   const warning = state.kind === "failed"
     ? t("studio.today.failed")
-    : state.data.incomplete ? t("studio.today.partial") : null;
+    : state.outdated ? t("studio.today.outdated") : state.data.incomplete ? t("studio.today.partial") : null;
 
   return (
     <Section title={t("studio.today.title")} style={styles.card}>

@@ -17,7 +17,7 @@ export type TodayAction = TodayItem & (
 export type TodayState =
   | { kind: "hidden" }
   | { kind: "failed" }
-  | { kind: "ready"; data: { actions: TodayAction[]; incomplete: boolean } };
+  | { kind: "ready"; outdated?: true; data: { actions: TodayAction[]; incomplete: boolean } };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

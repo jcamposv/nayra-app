@@ -191,6 +191,7 @@
   },
   "studio": {
     "today": {
+      "outdated": "Não foi possível atualizar as tarefas de hoje.",
       "appointmentTitle": "Agendamento",
       "appointmentMoved": "Pode ter sido movido ou excluído.",
       "openAgenda": "Ir para a agenda",

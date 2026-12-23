@@ -15,7 +15,7 @@ export function useToday() {
   const key = me ? `${me.user.id}:${me.studio.id}` : null;
   const timeZone = me?.studio.timezone ?? "UTC";
   const active = visible && focused && key !== null;
-  const { state, loading, refresh } = useTodayData(key, active, sessionCurrent, getToday);
+  const { state, loading, refresh } = useTodayData(key, timeZone, active, sessionCurrent, getToday);
 
   useEffect(() => {
     if (active && recovery?.source === "network") void refresh();
@@ -30,10 +30,11 @@ export function useToday() {
       const now = new Date();
       const day = dateKeyInZone(now, timeZone);
       const midnight = zonedTimeToUtc(addDays(day, 1), 0, timeZone);
+      const delay = midnight.getTime() - now.getTime();
       timer = setTimeout(() => {
         if (dateKeyInZone(new Date(), timeZone) !== day) void refresh();
         scheduleMidnight();
-      }, Math.max(60_000, midnight.getTime() - now.getTime()));
+      }, delay > 0 ? delay : 60_000);
     }
     if (previous === "active" || previous === null) scheduleMidnight();
     const subscription = AppState.addEventListener("change", (next) => {

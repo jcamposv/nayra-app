@@ -191,6 +191,7 @@
   },
   "studio": {
     "today": {
+      "outdated": "No pudimos actualizar las tareas de hoy.",
       "appointmentTitle": "Cita",
       "appointmentMoved": "Puede que se haya movido o eliminado.",
       "openAgenda": "Ir a la agenda",

@@ -182,6 +182,7 @@
   },
   "studio": {
     "today": {
+      "outdated": "We couldn’t update today’s tasks.",
       "appointmentTitle": "Appointment",
       "appointmentMoved": "It may have been moved or deleted.",
       "openAgenda": "Go to Calendar",
