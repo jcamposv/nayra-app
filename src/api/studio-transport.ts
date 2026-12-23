@@ -16,6 +16,7 @@ import { allowedWithoutApp } from "../lib/studio/plan.ts";
  *         a pedir `/me` y mostrar la pantalla del plan. Sin cerrar sesión,
  *         sin refrescar el token y sin reintentar. Mientras `/me` diga
  *         `modules.app: false`, las demás rutas ni se mandan.
+ *   /today puede responder 403 de plan sin bloquear las demás pantallas.
  *   429 → en lecturas espera unos segundos y reintenta una vez.
  *
  * Sin red no se sabe nada de la sesión: nunca se cierra por eso.
@@ -232,7 +233,7 @@ export function createStudioTransport(deps: TransportDeps) {
       if (!isCurrent()) throw error;
       const { code } = error;
       if (code === "no_studio" || code === "email_unverified") handlers.onBlocked(code);
-      if (code === "plan_required") {
+      if (code === "plan_required" && path !== "/today") {
         planLocked = true;
         handlers.onPlanRequired();
       }

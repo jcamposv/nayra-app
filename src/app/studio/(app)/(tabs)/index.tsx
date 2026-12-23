@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { listGalleries, type StudioGallery } from "@/api/studio";
 import { Button } from "@/components/button";
+import { TodayCard } from "@/components/studio/today-card";
 import { GalleryRow } from "@/components/studio/gallery-row";
 import { LoadingState, MessageState, Notice, ScreenHeader } from "@/components/studio/ui";
 import {
@@ -17,6 +18,7 @@ import {
 import { isListStale, mergeCoverUrls } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
 import { useErrorText, useRetryOnRecovery } from "@/lib/studio/use-resource";
+import { useToday } from "@/lib/studio/use-today";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
@@ -115,6 +117,7 @@ export default function StudioGalleriesScreen() {
   const { t } = useTranslation();
   const { me } = useStudio();
   const errorText = useErrorText();
+  const today = useToday();
   const [items, setItems] = useState<StudioGallery[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -242,34 +245,29 @@ export default function StudioGalleriesScreen() {
 
   const header = (
     <View>
-      <ScreenHeader title={t("studio.galleries.title")} subtitle={me?.studio.name} />
+      <ScreenHeader
+        title={t("studio.galleries.title")}
+        subtitle={me?.studio.name}
+        right={today.loading && !today.state ? (
+          <ActivityIndicator
+            color={colors.muted}
+            accessibilityLabel={t("studio.today.loading")}
+            accessibilityRole="progressbar"
+          />
+        ) : null}
+      />
+      {me ? (
+        <TodayCard
+          state={today.state}
+          timeZone={me.studio.timezone}
+          loading={today.loading}
+          onRetry={() => void today.refresh()}
+        />
+      ) : null}
       <PushInvite />
       <View style={styles.rule} />
     </View>
   );
-
-  if (loading) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <LoadingState />
-      </View>
-    );
-  }
-
-  if (error && items.length === 0) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <MessageState
-          title={t("studio.errors.loadTitle")}
-          body={errorText(error)}
-          actionLabel={t("studio.common.retry")}
-          onAction={() => void loadFirst("load")}
-        />
-      </View>
-    );
-  }
 
   return (
     <View style={styles.root}>
@@ -280,11 +278,22 @@ export default function StudioGalleriesScreen() {
         ListHeaderComponent={
           <View>
             {header}
-            {error ? <Notice tone="error" text={errorText(error)} /> : null}
+            {error && items.length > 0 ? <Notice tone="error" text={errorText(error)} /> : null}
           </View>
         }
         ListEmptyComponent={
-          <MessageState title={t("studio.galleries.emptyTitle")} body={t("studio.galleries.empty")} />
+          loading ? (
+            <LoadingState />
+          ) : error ? (
+            <MessageState
+              title={t("studio.errors.loadTitle")}
+              body={errorText(error)}
+              actionLabel={t("studio.common.retry")}
+              onAction={() => void loadFirst("load")}
+            />
+          ) : (
+            <MessageState title={t("studio.galleries.emptyTitle")} body={t("studio.galleries.empty")} />
+          )
         }
         ListFooterComponent={
           loadingMore ? (
@@ -306,7 +315,10 @@ export default function StudioGalleriesScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadFirst("refresh")}
+            onRefresh={() => {
+              void loadFirst("refresh");
+              void today.refresh();
+            }}
             tintColor={colors.foreground}
           />
         }

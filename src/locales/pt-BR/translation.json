@@ -190,6 +190,21 @@
     "studioHint": "Entre com sua conta Nayra para ver suas galerias, códigos e agenda."
   },
   "studio": {
+    "today": {
+      "title": "O que fazer hoje",
+      "loading": "Carregando tarefas de hoje",
+      "expiring": "A galeria vence em {{date}}",
+      "missingFinals": "Fotos editadas para enviar",
+      "balance": "Saldo pendente de {{amount}}",
+      "conversation": "Revisar conversa · Última mensagem em {{date}}",
+      "unopened": "Galeria ainda não aberta",
+      "openGallery": "Abrir galeria",
+      "openFinance": "Abrir Finanças",
+      "openConversation": "Abrir conversa",
+      "partial": "Algumas tarefas não carregaram. Tente novamente.",
+      "failed": "Não foi possível carregar as tarefas de hoje.",
+      "whatsappError": "Não foi possível abrir o WhatsApp. Veja se está instalado."
+    },
     "common": {
       "back": "Voltar",
       "cancel": "Cancelar",

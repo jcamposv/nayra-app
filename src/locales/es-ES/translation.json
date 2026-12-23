@@ -69,6 +69,9 @@
     "add": "Introducir otro código"
   },
   "studio": {
+    "today": {
+      "whatsappError": "No se ha podido abrir WhatsApp. Comprueba que esté instalado."
+    },
     "common": {
       "done": "Hecho"
     },
