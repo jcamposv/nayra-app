@@ -137,3 +137,11 @@ it("keeps currency out of saves without Finance and protects only legacy PUTs wi
   }
   assert.deepEqual(money({ mode: "patch", initialPrice: "15000", price: "15000" }), { ok: true, fields: {} });
 });
+
+it("ignores a device decimal separator that the appointment field cannot parse", () => {
+  for (const separator of ["\u066B", null]) {
+    const seeded = centsToInput(150050, "USD", "en", separator);
+    assert.equal(seeded, "1500.50");
+    assert.deepEqual(parseAmountToCents(seeded, "USD"), { ok: true, cents: 150050 });
+  }
+});
