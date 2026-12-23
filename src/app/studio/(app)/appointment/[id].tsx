@@ -11,6 +11,7 @@ import {
   StudioApiError,
   updateAppointment,
   type AppointmentInput,
+  type Me,
 } from "@/api/studio";
 import { Button } from "@/components/button";
 import { DatePickerSheet, PickerButton, TimePickerSheet } from "@/components/studio/pickers";
@@ -18,6 +19,7 @@ import {
   Chip,
   Field,
   IconButton,
+  LoadingState,
   MessageState,
   Notice,
   ScreenHeader,
@@ -34,7 +36,14 @@ import {
   type AppointmentFields,
 } from "@/lib/studio/appointment-patch";
 import { formatClock, formatDayLong } from "@/lib/studio/format";
-import { centsToInput, currencyCode, formatMoney, MAX_APPOINTMENT_AMOUNT, validateAppointmentAmounts } from "@/lib/studio/money";
+import {
+  centsToInput,
+  currencyCode,
+  formatMoney,
+  MAX_APPOINTMENT_AMOUNT,
+  minorUnits,
+  prepareAppointmentAmounts,
+} from "@/lib/studio/money";
 import { useStudio } from "@/lib/studio/studio-context";
 import {
   addDays,
@@ -53,21 +62,31 @@ type Picker = "date" | "start" | "end" | null;
 
 /**
  * Crear (`id = new`) o editar una cita. Las horas se eligen en la zona del
- * estudio y se mandan en UTC. `PUT` reemplaza la cita entera, así que se
- * manda todo lo que muestra el formulario.
+ * estudio y se mandan en UTC. Se hace PATCH cuando el servidor admite
+ * cambios parciales y PUT con los servidores anteriores.
  */
 export default function StudioAppointmentScreen() {
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
+  const { me } = useStudio();
+  if (!me) return <LoadingState />;
+  return <AppointmentForm key={`${me.user.id}:${me.studio.id}:${id}`} id={id} date={date} me={me} />;
+}
+
+function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
-  const { me } = useStudio();
   const { contentWidth } = useLayout();
-  const timeZone = me?.studio.timezone ?? "UTC";
-  const currentCurrency = currencyCode(me?.studio.currency);
+  const timeZone = me.studio.timezone;
+  const currentCurrency = currencyCode(me.studio.currency);
   const [currency] = useState(currentCurrency);
-  const finance = me?.modules.finance ?? false;
+  const finance = me.modules.finance;
   const isNew = id === "new";
   const existing = useMemo(() => (isNew ? null : recallAppointment(id)), [id, isNew]);
+  const mode = isNew ? "create" : existing && supportsPartialEdit(existing) ? "patch" : "replace";
+  const moneyAvailable = currency !== null && currentCurrency !== null;
+  const currencyNotice = !moneyAvailable && (finance || mode === "replace")
+    ? t("studio.appointment.errors.currencyUnavailable")
+    : null;
   const types = useMemo(() => recallTypes(), []);
   const today = dateKeyInZone(new Date(), timeZone);
 
@@ -87,7 +106,10 @@ export default function StudioAppointmentScreen() {
   const [location, setLocation] = useState(existing?.location ?? "");
   const [mapsUrl, setMapsUrl] = useState(existing?.mapsUrl ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [price, setPrice] = useState(() => centsToInput(existing?.priceCents ?? null, currency, i18n.language));
+  const [initialPrice] = useState(() => currency === null
+    ? ""
+    : centsToInput(existing?.priceCents ?? null, currency, i18n.language));
+  const [price, setPrice] = useState(initialPrice);
   const [deposit, setDeposit] = useState("");
   const [sendEmail, setSendEmail] = useState(false);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
@@ -107,8 +129,11 @@ export default function StudioAppointmentScreen() {
   const endsNextDay = end < start;
 
   const submit = useCallback(async () => {
-    if (currentCurrency !== currency) {
-      setError(t("studio.appointment.errors.currencyChanged"));
+    setError(null);
+    const amounts = prepareAppointmentAmounts({ currency, currentCurrency, finance, mode, price, initialPrice, deposit });
+    if (!amounts.ok && amounts.field === "currency") {
+      setFieldErrors({});
+      if (amounts.error !== "currencyUnavailable") setError(t("studio.appointment.errors.currencyChanged"));
       return;
     }
     const errors: Record<string, string> = {};
@@ -116,17 +141,18 @@ export default function StudioAppointmentScreen() {
     if (end === start) errors.end = t("studio.appointment.errors.end");
     const maps = optionalText(mapsUrl);
     if (maps !== null && !/^https:\/\//i.test(maps)) errors.mapsUrl = t("studio.appointment.errors.mapsUrl");
-    const { priceCents, depositCents, priceError, depositError } = validateAppointmentAmounts(
-      finance ? price : "", finance && isNew ? deposit : "", currency,
-    );
-    if (priceError) errors.price = t(`studio.appointment.errors.${priceError}`, {
-      maximum: formatMoney(MAX_APPOINTMENT_AMOUNT, currency, i18n.language),
-    });
-    if (depositError) errors.deposit = t(`studio.appointment.errors.${depositError}`, {
-      maximum: formatMoney(MAX_APPOINTMENT_AMOUNT, currency, i18n.language),
-    });
+    if (!amounts.ok) {
+      const displayCurrency = currency ?? "USD";
+      const example = centsToInput(
+        minorUnits(displayCurrency) === 0 ? 1500 : 150050, displayCurrency, i18n.language,
+      );
+      errors[amounts.field] = t(`studio.appointment.errors.${amounts.error}`, {
+        example,
+        maximum: formatMoney(MAX_APPOINTMENT_AMOUNT, displayCurrency, i18n.language),
+      });
+    }
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (!amounts.ok || Object.keys(errors).length > 0) return;
 
     const startsAt = zonedTimeToUtc(day, start, timeZone).toISOString();
     const endsAt = zonedTimeToUtc(end > start ? day : addDays(day, 1), end, timeZone).toISOString();
@@ -141,7 +167,7 @@ export default function StudioAppointmentScreen() {
       location: optionalText(location),
       mapsUrl: maps,
       notes: optionalText(notes),
-      ...(finance ? { priceCents } : {}),
+      ...amounts.fields,
     };
 
     const input: AppointmentInput = {
@@ -158,9 +184,7 @@ export default function StudioAppointmentScreen() {
       whenLabel,
       sendEmail,
       sendWhatsApp,
-      ...(finance ? { priceCents } : {}),
-      // El anticipo se registra como pago: solo al crear, para no duplicarlo.
-      ...(finance && isNew ? { depositCents } : {}),
+      ...amounts.fields,
     };
 
     /**
@@ -170,7 +194,7 @@ export default function StudioAppointmentScreen() {
      */
     const save = async () => {
       if (isNew) return createAppointment(input);
-      if (!existing || !supportsPartialEdit(existing)) {
+      if (mode === "replace" || !existing) {
         const { mapsUrl: _legacy, ...full } = input;
         return updateAppointment(id, full);
       }
@@ -224,7 +248,7 @@ export default function StudioAppointmentScreen() {
       setPending(false);
     }
   }, [
-    title, end, start, day, finance, currency, currentCurrency, i18n.language, price, deposit, isNew, timeZone, typeId, clientName,
+    title, end, start, day, finance, currency, currentCurrency, i18n.language, price, initialPrice, deposit, isNew, mode, timeZone, typeId, clientName,
     clientEmail, clientPhone, location, mapsUrl, notes, whenLabel, sendEmail, sendWhatsApp, id,
     existing, t, close, errorText,
   ]);
@@ -371,25 +395,28 @@ export default function StudioAppointmentScreen() {
                 error={fieldErrors.mapsUrl}
               />
               <Field label={t("studio.appointment.notes")} value={notes} onChangeText={setNotes} multiline {...NO_AUTOFILL} />
+              {currencyNotice ? <Notice text={currencyNotice} /> : null}
               {finance ? (
                 <>
                   <Field
-                    label={t("studio.appointment.price", { currency })}
+                    label={t("studio.appointment.price", { currency: currency ?? "USD" })}
                     value={price}
+                    editable={moneyAvailable}
                     onChangeText={setPrice}
                     keyboardType="decimal-pad"
                     {...NO_AUTOFILL}
-                    error={fieldErrors.price ?? fieldErrors.priceCents}
-                    hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency, i18n.language) }) : null}
+                    error={moneyAvailable ? (fieldErrors.price ?? fieldErrors.priceCents) : undefined}
+                    hint={existing?.paidCents ? t("studio.appointment.paid", { amount: formatMoney(existing.paidCents, currency ?? "USD", i18n.language) }) : null}
                   />
                   {isNew ? (
                     <Field
-                      label={t("studio.appointment.deposit", { currency })}
+                      label={t("studio.appointment.deposit", { currency: currency ?? "USD" })}
                       value={deposit}
+                      editable={moneyAvailable}
                       onChangeText={setDeposit}
                       keyboardType="decimal-pad"
                     {...NO_AUTOFILL}
-                      error={fieldErrors.deposit ?? fieldErrors.depositCents}
+                      error={moneyAvailable ? (fieldErrors.deposit ?? fieldErrors.depositCents) : undefined}
                       hint={t("studio.appointment.depositHint")}
                     />
                   ) : null}
@@ -420,6 +447,7 @@ export default function StudioAppointmentScreen() {
             label={pending ? t("studio.common.saving") : t("studio.common.save")}
             onPress={() => void submit()}
             loading={pending}
+            disabled={!moneyAvailable && mode === "replace"}
           />
           {!isNew && !cancelled ? (
             <Button label={t("studio.appointment.cancelAction")} variant="ghost" onPress={cancel} disabled={pending} />

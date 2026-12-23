@@ -475,9 +475,10 @@
         "end": "The end can't be the same as the start.",
         "noDecimals": "This currency has no decimal places.",
         "amountMax": "The maximum amount is {{maximum}}.",
-        "depositRange": "Enter a deposit above zero and no higher than the price.",
+        "depositRange": "The deposit must be above zero, needs a price, and cannot exceed it.",
+        "currencyUnavailable": "We couldn’t read the studio currency. Reopen the appointment to edit amounts.",
         "currencyChanged": "The studio currency changed. Close and reopen the appointment.",
-        "amount": "Enter a valid amount, for example 1500 or 1500.50.",
+        "amount": "Enter a valid amount, for example {{example}}.",
         "mapsUrl": "Paste a link that starts with https://"
       },
       "mapsUrl": "Google Maps link",

@@ -484,9 +484,10 @@
         "end": "El fin no puede ser igual al inicio.",
         "noDecimals": "Esta moneda no usa decimales.",
         "amountMax": "El monto máximo es {{maximum}}.",
-        "depositRange": "Escribe un anticipo mayor que cero y que no supere el precio.",
+        "depositRange": "El anticipo debe ser mayor que cero, necesita un precio y no puede superarlo.",
+        "currencyUnavailable": "No pudimos leer la moneda del estudio. Vuelve a abrir la cita para editar los montos.",
         "currencyChanged": "La moneda del estudio cambió. Cierra y vuelve a abrir la cita.",
-        "amount": "Escribe un monto válido, por ejemplo 1500 o 1500.50.",
+        "amount": "Escribe un monto válido, por ejemplo {{example}}.",
         "mapsUrl": "Pega un enlace que empiece con https://"
       },
       "mapsUrl": "Enlace de Google Maps",

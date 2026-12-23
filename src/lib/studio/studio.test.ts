@@ -278,13 +278,13 @@ describe("plan", () => {
 
 describe("montos", () => {
   it("lee montos con distintos separadores", () => {
-    assert.equal(parseAmountToCents("", "USD"), null);
-    assert.equal(parseAmountToCents("1500", "USD"), 150_000);
-    assert.equal(parseAmountToCents("1,500.50", "USD"), 150_050);
-    assert.equal(parseAmountToCents("1.500,50", "USD"), 150_050);
-    assert.equal(parseAmountToCents("1500,5", "USD"), 150_050);
-    assert.equal(parseAmountToCents("1.500", "USD"), 150_000);
-    assert.ok(Number.isNaN(parseAmountToCents("abc", "USD")));
+    assert.deepEqual(parseAmountToCents("", "USD"), { ok: true, cents: null });
+    assert.deepEqual(parseAmountToCents("1500", "USD"), { ok: true, cents: 150_000 });
+    assert.deepEqual(parseAmountToCents("1,500.50", "USD"), { ok: true, cents: 150_050 });
+    assert.deepEqual(parseAmountToCents("1.500,50", "USD"), { ok: true, cents: 150_050 });
+    assert.deepEqual(parseAmountToCents("1500,5", "USD"), { ok: true, cents: 150_050 });
+    assert.deepEqual(parseAmountToCents("1.500", "USD"), { ok: true, cents: 150_000 });
+    assert.deepEqual(parseAmountToCents("abc", "USD"), { ok: false, error: "amount" });
   });
 
   it("vuelve a texto editable", () => {

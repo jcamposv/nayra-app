@@ -144,9 +144,10 @@
       "errors": {
         "noDecimals": "Esta moneda no admite decimales.",
         "amountMax": "El importe máximo es {{maximum}}.",
-        "depositRange": "Introduce un anticipo mayor que cero y que no supere el precio.",
+        "depositRange": "El anticipo debe ser mayor que cero, requiere un precio y no puede superarlo.",
+        "currencyUnavailable": "No hemos podido leer la moneda del estudio. Vuelve a abrir la cita para editar los importes.",
         "currencyChanged": "La moneda del estudio ha cambiado. Cierra y vuelve a abrir la cita.",
-        "amount": "Escribe un importe válido, por ejemplo 1500 o 1500,50."
+        "amount": "Escribe un importe válido, por ejemplo {{example}}."
       }
     },
     "settings": {
