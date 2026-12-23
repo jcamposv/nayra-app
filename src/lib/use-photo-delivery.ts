@@ -69,7 +69,8 @@ export function usePhotoDelivery({
       if (signal.aborted) return "stopped";
       if (photo.kind !== "ready") return photo.kind;
       const { link } = photo;
-      await withDownloadedPhoto(kind, link.url, localFileName(link.name, index), signal, onFile);
+      const name = localFileName(link.name, index, kind === "share" ? "original" : "lowercase");
+      await withDownloadedPhoto(kind, link.url, name, signal, onFile);
       // The metric counts the original downloaded to the phone, including a
       // share sheet the client closes, just like opening it in the browser.
       report(reportablePhotoId(link, item));

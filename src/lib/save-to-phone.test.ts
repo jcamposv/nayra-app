@@ -67,6 +67,12 @@ describe("albumName", () => {
 });
 
 describe("localFileName", () => {
+  it("respeta las mayúsculas de la extensión al compartir y conserva el nombre saneado", () => {
+    assert.equal(localFileName("boda/IMG:01.CR3", 0, "original"), "IMG 01.CR3");
+    assert.equal(localFileName("DSC_0001.ArW", 0, "original"), "DSC_0001.ArW");
+    assert.equal(localFileName("IMG_0001.JPG", 0, "original"), "IMG_0001.JPG");
+  });
+
   it("conserva el nombre y deja la extensión en minúsculas", () => {
     assert.equal(localFileName("IMG_0001.JPG", 0), "IMG_0001.jpg");
   });
