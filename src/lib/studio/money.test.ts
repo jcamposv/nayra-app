@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { centsToInput, formatMoney, MAX_APPOINTMENT_AMOUNT, minorUnits, parseAmountToCents, validateAppointmentAmounts } from "./money.ts";
+import { centsToInput, currencyCode, formatMoney, MAX_APPOINTMENT_AMOUNT, minorUnits, parseAmountToCents, prepareAppointmentAmounts } from "./money.ts";
 
 for (const currency of ["CLP", "PYG", "COP", "CRC", "USD", "BRL", "EUR"]) {
   it(`conserva el precio y el anticipo de una cita en ${currency}`, () => {
@@ -8,13 +8,13 @@ for (const currency of ["CLP", "PYG", "COP", "CRC", "USD", "BRL", "EUR"]) {
     const expected = whole ? 1500 : 150050;
     assert.equal(minorUnits(currency), whole ? 0 : 2);
     for (const input of whole ? ["1.500,00", "1,500.00", "1 500,00"] : ["1.500,50", "1,500.50", "1 500,50"]) {
-      assert.equal(parseAmountToCents(input, currency), expected);
+      assert.deepEqual(parseAmountToCents(input, currency), { ok: true, cents: expected });
     }
     const price = parseAmountToCents("1.500", currency);
-    assert.equal(price, whole ? 1500 : 150000);
-    assert.equal(parseAmountToCents("200", currency), whole ? 200 : 20000);
+    assert.deepEqual(price, { ok: true, cents: whole ? 1500 : 150000 });
+    assert.deepEqual(parseAmountToCents("200", currency), { ok: true, cents: whole ? 200 : 20000 });
     for (const locale of ["es-ES", "en-US"]) {
-      assert.equal(parseAmountToCents(centsToInput(expected, currency, locale), currency), expected);
+      assert.deepEqual(parseAmountToCents(centsToInput(expected, currency, locale), currency), { ok: true, cents: expected });
     }
     assert.equal(formatMoney(expected, currency, "en-US"), new Intl.NumberFormat("en-US", {
       style: "currency", currency, minimumFractionDigits: whole ? 0 : 2,
@@ -32,10 +32,10 @@ it("matches Nayra's zero-decimal currency table", () => {
 
 it("rejects unclear groups and nonzero fractions in whole-unit currencies", () => {
   for (const input of ["1,2,3", "1..5", ",5", "12 34", "1,000.000", "1,23,456"]) {
-    assert.ok(Number.isNaN(parseAmountToCents(input, "USD")), input);
+    assert.deepEqual(parseAmountToCents(input, "USD"), { ok: false, error: "amount" }, input);
   }
-  for (const input of ["15.000,50", "15000,5", "1.50"]) assert.equal(parseAmountToCents(input, "CLP"), "noDecimals");
-  for (const sep of [" ", " ", " "]) assert.equal(parseAmountToCents(`1${sep}500,00`, "CLP"), 1500);
+  for (const input of ["15.000,50", "15000,5", "1.50"]) assert.deepEqual(parseAmountToCents(input, "CLP"), { ok: false, error: "noDecimals" });
+  for (const sep of [" ", "\u00A0", "\u202F"]) assert.deepEqual(parseAmountToCents(`1${sep}500,00`, "CLP"), { ok: true, cents: 1500 });
   assert.equal(centsToInput(150050, "BRL", "pt-BR"), "1500,50");
   assert.equal(centsToInput(150050, "USD", "en"), "1500.50");
 });
@@ -44,7 +44,7 @@ it("round trips each minor unit at the supported bounds and across locales", () 
   for (const amount of [0, 1, 99, 100, 1999, 123456789, MAX_APPOINTMENT_AMOUNT - 1, MAX_APPOINTMENT_AMOUNT]) {
     for (const currency of ["CLP", "PYG", "JPY", "KRW", "USD", "COP", "KWD"]) {
       for (const locale of ["es", "es-ES", "pt-BR", "en"]) {
-        assert.equal(parseAmountToCents(centsToInput(amount, currency, locale), currency), amount);
+        assert.deepEqual(parseAmountToCents(centsToInput(amount, currency, locale), currency), { ok: true, cents: amount });
       }
     }
   }
@@ -53,14 +53,71 @@ it("round trips each minor unit at the supported bounds and across locales", () 
   assert.equal(formatMoney(MAX_APPOINTMENT_AMOUNT, "USD", "en"), "$10,000,000,000.00");
 });
 
-it("enforces the appointment maximum and positive deposits no higher than the price", () => {
-  assert.deepEqual(validateAppointmentAmounts("1.000.000.000.000", "1.000.000.000.000", "CLP"), {
-    priceCents: MAX_APPOINTMENT_AMOUNT, depositCents: MAX_APPOINTMENT_AMOUNT,
-    priceError: null, depositError: null,
+
+const money = (changes: Partial<Parameters<typeof prepareAppointmentAmounts>[0]> = {}) =>
+  prepareAppointmentAmounts({
+    currency: "CLP", currentCurrency: "CLP", finance: true, mode: "create",
+    initialPrice: "", price: "15000", deposit: "5000", ...changes,
   });
-  assert.equal(validateAppointmentAmounts("10000000000.01", "", "USD").priceError, "amountMax");
-  assert.equal(validateAppointmentAmounts("1000000000000", "1000000000001", "CLP").depositError, "amountMax");
-  for (const deposit of ["0", "10.01"]) assert.equal(validateAppointmentAmounts("10", deposit, "USD").depositError, "depositRange");
-  assert.equal(validateAppointmentAmounts("", "1", "USD").depositError, "depositRange");
-  assert.equal(validateAppointmentAmounts("1,25", "0", "CLP").priceError, "noDecimals");
+
+it("omits money without a valid currency and blocks legacy replacement", () => {
+  for (const invalid of [undefined, null, "", "us", "CLP ", "USD\n", 123]) {
+    const currentCurrency = currencyCode(invalid);
+    assert.equal(currentCurrency, null);
+    for (const mode of ["create", "patch"] as const) {
+      assert.deepEqual(money({ currentCurrency, mode }), { ok: true, fields: {} });
+      assert.deepEqual(money({ currency: currentCurrency, mode }), { ok: true, fields: {} });
+    }
+    assert.deepEqual(money({ currentCurrency, mode: "replace" }), {
+      ok: false, field: "currency", error: "currencyUnavailable",
+    });
+    assert.match(formatMoney(1500000, invalid, "en"), /\$15,000\.00/);
+  }
+  for (const [input, code] of [["clp", "CLP"], ["usd", "USD"], ["XXX", "XXX"]]) {
+    assert.equal(currencyCode(input), code);
+  }
+});
+
+it("blocks a changed currency for edits to amounts or a complete PUT", () => {
+  const changed = { currentCurrency: "USD" };
+  const error = { ok: false, field: "currency", error: "currencyChanged" };
+  assert.deepEqual(money({ ...changed, mode: "patch" }), error);
+  assert.deepEqual(money({ ...changed, mode: "patch", initialPrice: "15000" }), { ok: true, fields: {} });
+  assert.deepEqual(money({ ...changed, mode: "replace", initialPrice: "15000" }), error);
+  assert.deepEqual(money({ ...changed, price: "" }), error);
+  assert.deepEqual(money({ ...changed, price: "", deposit: "" }), { ok: true, fields: {} });
+  assert.deepEqual(money({ ...changed, finance: false }), { ok: true, fields: {} });
+  assert.deepEqual(money({ mode: "patch", initialPrice: "15000", price: "" }), { ok: true, fields: { priceCents: null } });
+  assert.deepEqual(money({ mode: "patch", price: "0" }), { ok: true, fields: { priceCents: 0 } });
+});
+
+it("returns a single amount error, checking price before the deposit", () => {
+  const max = "1.000.000.000.000";
+  assert.deepEqual(money({ price: max, deposit: max }), {
+    ok: true, fields: { priceCents: MAX_APPOINTMENT_AMOUNT, depositCents: MAX_APPOINTMENT_AMOUNT },
+  });
+  for (const price of ["1000000000001", "9007199254740992", "9".repeat(400)]) {
+    assert.deepEqual(money({ price, deposit: "abc" }), { ok: false, field: "price", error: "amountMax" });
+  }
+  assert.deepEqual(money({ price: "abc", deposit: "0" }), { ok: false, field: "price", error: "amount" });
+  assert.deepEqual(money({ price: "1,25", deposit: "0" }), { ok: false, field: "price", error: "noDecimals" });
+  for (const [price, deposit] of [["15000", "0"], ["15000", "15001"], ["", "1"], ["0", "1"]]) {
+    assert.deepEqual(money({ price, deposit }), { ok: false, field: "deposit", error: "depositRange" });
+  }
+  assert.deepEqual(money({ price: max, deposit: "1000000000001" }), {
+    ok: false, field: "deposit", error: "amountMax",
+  });
+});
+
+it("accepts comma and point as decimals in every app language and falls back without formatToParts", (context) => {
+  for (const locale of ["es", "es-ES", "pt-BR", "en"]) {
+    assert.deepEqual(parseAmountToCents(centsToInput(150050, "USD", locale), "USD"), { ok: true, cents: 150050 });
+    for (const price of ["1500,50", "1500.50"]) {
+      assert.deepEqual(money({ currency: "USD", currentCurrency: "USD", price, deposit: "" }), {
+        ok: true, fields: { priceCents: 150050, depositCents: null },
+      });
+    }
+  }
+  context.mock.method(Intl.NumberFormat.prototype, "formatToParts", () => { throw new TypeError(); });
+  assert.equal(centsToInput(150050, "USD", "es"), "1500.50");
 });

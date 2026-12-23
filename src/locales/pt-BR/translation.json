@@ -505,9 +505,10 @@
         "end": "O fim não pode ser igual ao início.",
         "noDecimals": "Esta moeda não usa casas decimais.",
         "amountMax": "O valor máximo é {{maximum}}.",
-        "depositRange": "Informe um sinal maior que zero e que não ultrapasse o preço.",
+        "depositRange": "O sinal deve ser maior que zero, precisa de um preço e não pode ultrapassá-lo.",
+        "currencyUnavailable": "Não foi possível ler a moeda do estúdio. Abra o agendamento de novo para editar os valores.",
         "currencyChanged": "A moeda do estúdio mudou. Feche e abra o agendamento de novo.",
-        "amount": "Escreva um valor válido, por exemplo 1500 ou 1500,50.",
+        "amount": "Escreva um valor válido, por exemplo {{example}}.",
         "mapsUrl": "Cole um link que comece com https://"
       },
       "mapsUrl": "Link do Google Maps",

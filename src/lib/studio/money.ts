@@ -1,71 +1,103 @@
 // Mantener en sincronía con nayra/src/lib/money.ts.
 const ZERO_DECIMAL = new Set(["CLP", "PYG", "JPY", "KRW", "VND", "ISK"]);
 
-export function currencyCode(value: unknown): string {
-  return typeof value === "string" && /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : "USD";
+export function currencyCode(value: unknown): string | null {
+  return typeof value === "string" && value.length === 3 && /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : null;
 }
 
 export function minorUnits(currency?: string | null): number {
-  return ZERO_DECIMAL.has(currencyCode(currency)) ? 0 : 2;
+  return ZERO_DECIMAL.has(currencyCode(currency) ?? "") ? 0 : 2;
 }
 
 const formatters = new Map<string, Intl.NumberFormat>();
 
-export function formatMoney(amount: number, currency: string, locale: string): string {
-  currency = currencyCode(currency);
-  const digits = minorUnits(currency);
+export function formatMoney(amount: number, currency: unknown, locale: string): string {
+  const code = currencyCode(currency) ?? "USD";
+  const digits = minorUnits(code);
   const major = amount / 10 ** digits;
-  const key = `${locale}|${currency}`;
+  const key = `${locale}|${code}`;
   try {
     let formatter = formatters.get(key);
     if (!formatter) {
       formatter = new Intl.NumberFormat(locale, {
-        style: "currency", currency,
+        style: "currency", currency: code,
         minimumFractionDigits: digits, maximumFractionDigits: digits,
       });
       formatters.set(key, formatter);
     }
     return formatter.format(major);
   } catch {
-    return `${major.toFixed(digits)} ${currency}`;
+    return `${major.toFixed(digits)} ${code}`;
   }
-}
-
-/** Convierte el importe a unidades menores. Los grupos de miles deben ser completos. */
-export function parseAmountToCents(input: string, currency: string): number | null | "noDecimals" {
-  const trimmed = input.trim().replace(/[\s]/g, " ");
-  if (trimmed === "") return null;
-  const match = /^(.*?)[.,](\d{1,2})$/.exec(trimmed);
-  const integer = match ? match[1] : trimmed;
-  if (!/^\d+$/.test(integer) && !/^\d{1,3}([., ])\d{3}(?:\1\d{3})*$/.test(integer)) return NaN;
-
-  const digits = minorUnits(currency);
-  const decimals = match?.[2] ?? "";
-  if (digits === 0 && /[1-9]/.test(decimals)) return "noDecimals";
-  const whole = integer.replace(/[., ]/g, "");
-  const cents = Number(whole) * 10 ** digits + Number(decimals.padEnd(digits, "0"));
-  return Number.isSafeInteger(cents) ? cents : NaN;
 }
 
 // Mismo máximo que nayra/src/modules/agenda/schemas/appointment.schema.ts.
 export const MAX_APPOINTMENT_AMOUNT = 1_000_000_000_000;
 
-export function validateAppointmentAmounts(price: string, deposit: string, currency: string) {
-  function validate(input: string) {
-    const value = parseAmountToCents(input, currency);
-    if (value === "noDecimals") return { value: null, error: "noDecimals" } as const;
-    if (Number.isNaN(value)) return { value: null, error: "amount" } as const;
-    if (value !== null && value > MAX_APPOINTMENT_AMOUNT) return { value: null, error: "amountMax" } as const;
-    return { value, error: null };
+type AmountError = "amount" | "noDecimals" | "amountMax";
+type ParsedAmount = { ok: true; cents: number | null } | { ok: false; error: AmountError };
+
+/** Convierte el importe a unidades menores. Los grupos de miles deben ser completos. */
+export function parseAmountToCents(input: string, currency: string): ParsedAmount {
+  const trimmed = input.trim().replace(/\s/g, " ");
+  if (trimmed === "") return { ok: true, cents: null };
+  const match = /^(.*?)[.,](\d{1,2})$/.exec(trimmed);
+  const integer = match ? match[1] : trimmed;
+  if (!/^\d+$/.test(integer) && !/^\d{1,3}([., ])\d{3}(?:\1\d{3})*$/.test(integer)) {
+    return { ok: false, error: "amount" };
   }
 
-  const priced = validate(price);
-  const prepaid = validate(deposit);
-  const depositError = prepaid.error ?? (
-    prepaid.value !== null && (prepaid.value <= 0 || priced.value === null || prepaid.value > priced.value)
-      ? "depositRange" : null
-  );
-  return { priceCents: priced.value, depositCents: prepaid.value, priceError: priced.error, depositError };
+  const digits = minorUnits(currency);
+  const decimals = match?.[2] ?? "";
+  const whole = integer.replace(/[., ]/g, "");
+  const scaledWhole = Number(whole) * 10 ** digits;
+  if (scaledWhole > MAX_APPOINTMENT_AMOUNT) return { ok: false, error: "amountMax" };
+  if (digits === 0 && /[1-9]/.test(decimals)) return { ok: false, error: "noDecimals" };
+  const cents = scaledWhole + Number(decimals.padEnd(digits, "0"));
+  return cents > MAX_APPOINTMENT_AMOUNT ? { ok: false, error: "amountMax" } : { ok: true, cents };
+}
+
+type AmountFields = { priceCents?: number | null; depositCents?: number | null };
+type PreparedAmounts =
+  | { ok: true; fields: AmountFields }
+  | { ok: false; field: "price" | "deposit"; error: AmountError | "depositRange" }
+  | { ok: false; field: "currency"; error: "currencyUnavailable" | "currencyChanged" };
+
+export function prepareAppointmentAmounts({
+  currency, currentCurrency, finance, mode, price, initialPrice, deposit,
+}: {
+  currency: string | null;
+  currentCurrency: string | null;
+  finance: boolean;
+  mode: "create" | "patch" | "replace";
+  price: string;
+  initialPrice: string;
+  deposit: string;
+}): PreparedAmounts {
+  if (!currency || !currentCurrency) {
+    return mode === "replace"
+      ? { ok: false, field: "currency", error: "currencyUnavailable" }
+      : { ok: true, fields: {} };
+  }
+
+  const changed = price !== initialPrice || (mode === "create" && deposit.trim() !== "");
+  if (currency !== currentCurrency && (mode === "replace" || (finance && changed))) {
+    return { ok: false, field: "currency", error: "currencyChanged" };
+  }
+  if (!finance || currency !== currentCurrency || (mode === "patch" && !changed)) {
+    return { ok: true, fields: {} };
+  }
+
+  const priced = parseAmountToCents(price, currency);
+  if (!priced.ok) return { ...priced, field: "price" };
+  if (mode !== "create") return { ok: true, fields: { priceCents: priced.cents } };
+
+  const prepaid = parseAmountToCents(deposit, currency);
+  if (!prepaid.ok) return { ...prepaid, field: "deposit" };
+  if (prepaid.cents !== null && (prepaid.cents <= 0 || priced.cents === null || prepaid.cents > priced.cents)) {
+    return { ok: false, field: "deposit", error: "depositRange" };
+  }
+  return { ok: true, fields: { priceCents: priced.cents, depositCents: prepaid.cents } };
 }
 
 /** Unidades menores → texto editable en el idioma del campo, sin símbolo ni miles. */
@@ -76,6 +108,11 @@ export function centsToInput(cents: number | null, currency: string, locale?: st
   const whole = Math.trunc(cents / factor);
   const fraction = Math.abs(cents % factor);
   if (fraction === 0) return String(whole);
-  const separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+  let separator = ".";
+  try {
+    separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+  } catch {
+    // El campo admite punto aunque el motor no implemente formatToParts.
+  }
   return `${cents < 0 ? "-" : ""}${Math.abs(whole)}${separator}${String(fraction).padStart(digits, "0")}`;
 }
