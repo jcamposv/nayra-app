@@ -34,3 +34,47 @@ registerHooks({
 });
 
 export default { language: "en-US" };
+
+// La pantalla de Galerías usa sus hooks y su cabecera reales. Los adaptadores
+// sustituyen solamente la red, la sesión y la lista nativa.
+export const galleryScreen = {
+  today: {
+    state: undefined as import("../../src/lib/studio/today.ts").TodayState | undefined,
+    loading: true, refresh: () => {}, active: true, key: "owner:studio",
+  },
+};
+const studio = { studio: { name: "Estudio de prueba", timezone: "UTC" } };
+export const useToday = () => galleryScreen.today;
+export const useStudio = () => ({ me: studio });
+export const useFocusEffect = (_effect: () => void) => {};
+export const useErrorText = () => () => "error";
+export const useRetryOnRecovery = () => {};
+export const getPushStatus = async () => "granted";
+export const pushInviteSeen = async () => true;
+export const dismissPushInvite = async () => {};
+export const enablePush = async () => "granted";
+export const listGalleries = async () => ({ galleries: [{ id: "g1", title: "Galería lista" }], nextCursor: null });
+export const GalleryRow = ({ gallery }: { gallery: { title: string } }) => createElement("GalleryRow", null, gallery.title);
+export const Button = "Button";
+export const RefreshControl = "RefreshControl";
+export const ScreenHeader = "ScreenHeader";
+export const LoadingState = "LoadingState";
+export const MessageState = "MessageState";
+
+export function FlashList({ data, ListHeaderComponent, ListEmptyComponent, renderItem, onScroll }: {
+  data: { id: string; title: string }[];
+  ListHeaderComponent: ReactNode;
+  ListEmptyComponent: ReactNode;
+  renderItem: (props: { item: { id: string; title: string } }) => ReactNode;
+  onScroll: (event: unknown) => void;
+}) {
+  return createElement("FlashList", { onScroll }, ListHeaderComponent, data.length
+    ? data.map((item) => createElement("Row", { key: item.id }, renderItem({ item })))
+    : ListEmptyComponent);
+}
+
+for (const adapter of [
+  "@/api/studio", "@/lib/studio/use-today", "@/lib/studio/studio-context",
+  "@/lib/studio/use-resource", "@/lib/studio/push", "@/components/studio/gallery-row",
+  "@/components/button", "@shopify/flash-list",
+]) adapters.add(adapter);

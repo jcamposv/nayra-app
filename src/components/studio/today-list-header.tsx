@@ -19,36 +19,36 @@ export const TodayListHeader = memo(function TodayListHeader({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const [started, setStarted] = useState(active);
   const [expired, setExpired] = useState(false);
-  const [presented, setPresented] = useState(false);
-  if (active && !started) setStarted(true);
+  const [shown, setShown] = useState<TodayState | "skeleton" | undefined>();
 
-  const showState = state && (presented || !expired || atTop);
-  if (showState && !presented) setPresented(true);
-  const showSkeleton = started && !state && !expired && !presented;
+  // Al bajar en Galerías se conserva el encabezado ya pintado, incluido el
+  // espacio del esqueleto. Cambiar su altura ahí desplazaría filas tocables.
+  const next = state ?? ((active || shown === "skeleton") && !expired ? "skeleton" : undefined);
+  if (atTop && shown !== next) setShown(next);
 
+  const running = shown === "skeleton" && !expired;
   useEffect(() => {
-    if (!showSkeleton) return;
+    if (!running) return;
     const timer = setTimeout(() => setExpired(true), SKELETON_MS);
     return () => clearTimeout(timer);
-  }, [showSkeleton]);
+  }, [running]);
 
-  if (showSkeleton) {
+  if (shown === "skeleton") {
     return (
       <View style={styles.skeleton}>
-        <ActivityIndicator
+        {!expired && !state ? <ActivityIndicator
           color={colors.muted}
           accessibilityRole="progressbar"
           accessibilityLabel={t("studio.today.loading")}
-        />
+        /> : null}
       </View>
     );
   }
-  if (!showState) return null;
+  if (!shown) return null;
   return (
-    <TodayCardBoundary result={state}>
-      <TodayCard state={state} timeZone={timeZone} loading={loading} onRetry={onRetry} />
+    <TodayCardBoundary result={shown}>
+      <TodayCard state={shown} timeZone={timeZone} loading={loading} onRetry={onRetry} />
     </TodayCardBoundary>
   );
 });

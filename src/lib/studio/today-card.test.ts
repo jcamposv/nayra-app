@@ -63,7 +63,7 @@ const { TodayListHeader } = await import("../../components/studio/today-list-hea
 test("expires the initial skeleton at four seconds and waits for the top before inserting a late card", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const props = {
-    active: true, atTop: false, state: undefined as import("./today.ts").TodayState | undefined,
+    active: true, atTop: true, state: undefined as import("./today.ts").TodayState | undefined,
     timeZone: "UTC", loading: true, onRetry: () => {},
   };
   let root!: ReactTestRenderer;
@@ -78,7 +78,7 @@ test("expires the initial skeleton at four seconds and waits for the top before 
     const state = {
       kind: "ready", data: { actions: [{ ...item, kind: "unopened", expiresAt: null }], incomplete: false },
     };
-    await act(async () => root.update(paint({ state, loading: false })));
+    await act(async () => root.update(paint({ state, loading: false, atTop: false })));
     assert.equal(root.toJSON(), null);
     await act(async () => root.update(paint({ state, loading: false, atTop: true })));
     assert.match(JSON.stringify(root.toJSON()), /studio.today.unopened/);
@@ -102,9 +102,30 @@ test("isolates a broken Today render and recovers on the next result", async (co
   try {
     assert.match(JSON.stringify(root.toJSON()), /Gallery list/);
     assert.doesNotMatch(JSON.stringify(root.toJSON()), /studio.today.expiring/);
-    assert.equal(warning.mock.calls[0].arguments.length, 1);
+    assert.deepEqual(warning.mock.calls[0].arguments, ["No se pudo mostrar Qué hacer hoy", "RangeError"]);
     await act(async () => root.update(render(expiration)));
     assert.match(JSON.stringify(root.toJSON()), /studio.today.expiring/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("holds the skeleton off the top before and after the deadline, even with a hidden response", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const base = { active: true, atTop: true, timeZone: "UTC", loading: true, onRetry: () => {}, state: undefined };
+  const paint = (changes = {}) => createElement(TodayListHeader, { ...base, ...changes });
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(paint()); });
+  try {
+    await act(async () => root.update(paint({ atTop: false })));
+    await act(async () => context.mock.timers.tick(1500));
+    const hidden = { kind: "hidden" };
+    await act(async () => root.update(paint({ atTop: false, state: hidden })));
+    assert.equal(root.toJSON() === null, false);
+    await act(async () => context.mock.timers.tick(2500));
+    assert.equal(root.toJSON() === null, false);
+    await act(async () => root.update(paint({ state: hidden })));
+    assert.equal(root.toJSON(), null);
   } finally {
     await act(async () => root.unmount());
   }

@@ -132,8 +132,9 @@ export class TodayCardBoundary extends Component<
     return { failed: true };
   }
 
-  componentDidCatch() {
-    console.warn("No se pudo mostrar Qué hacer hoy");
+  componentDidCatch(error: Error) {
+    const name = error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(error.name) ? error.name : "Error";
+    console.warn("No se pudo mostrar Qué hacer hoy", name);
   }
 
   render() {

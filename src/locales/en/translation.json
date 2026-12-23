@@ -185,7 +185,7 @@
       "appointmentTitle": "Appointment",
       "appointmentMoved": "It may have been moved or deleted.",
       "openAgenda": "Go to Calendar",
-      "loading": "Loading today’s actions",
+      "loading": "Loading today’s tasks",
       "title": "What to do today",
       "expiring": "Gallery expires {{date}}",
       "missingFinals": "Edited photos to upload",

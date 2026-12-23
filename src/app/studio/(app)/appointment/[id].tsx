@@ -80,6 +80,11 @@ function AppointmentFromToday({ id, startsAt }: { id: string; startsAt: string }
     return appointment ? { appointment, types: result.types } : null;
   }, `${me?.user.id}:${me?.studio.id}:${id}:${startsAt}`);
 
+  const start = new Date(startsAt);
+  const agendaDate = Number.isFinite(start.getTime())
+    ? dateKeyInZone(start, me?.studio.timezone ?? "UTC")
+    : undefined;
+
   if (data) return <AppointmentForm id={id} existing={data.appointment} availableTypes={data.types} />;
   return (
     <View style={styles.root}>
@@ -96,7 +101,10 @@ function AppointmentFromToday({ id, startsAt }: { id: string; startsAt: string }
           title={t("studio.today.appointmentUnavailable")}
           body={t("studio.today.appointmentMoved")}
           actionLabel={t("studio.today.openAgenda")}
-          onAction={() => router.dismissTo("/studio/agenda")}
+          onAction={() => router.dismissTo({
+            pathname: "/studio/agenda",
+            params: { date: agendaDate, view: "day" },
+          })}
         />
       )}
     </View>

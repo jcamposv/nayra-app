@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { withinTimeout } from "../with-timeout.ts";
 import type { TodayState } from "./today.ts";
+
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export function useTodayData(
   key: string | null,
@@ -14,7 +17,9 @@ export function useTodayData(
     if (!key || !active || !sessionCurrent()) return;
     if (inFlight.current) return inFlight.current;
     setLoadingKey(key);
-    const request = load().then((state) => {
+    // El tope libera la UI. El transporte puede terminar después, pero el
+    // resultado de esa lectura ya no puede actualizar el estado.
+    const request = withinTimeout(load(), REQUEST_TIMEOUT_MS, { kind: "failed" }).then((state) => {
       if (inFlight.current === request && sessionCurrent()) setResult({ key, state });
     }).finally(() => {
       if (inFlight.current !== request) return;
