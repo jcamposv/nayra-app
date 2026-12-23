@@ -490,6 +490,10 @@
       "errors": {
         "title": "Write a title of at least 2 characters.",
         "end": "The end can't be the same as the start.",
+        "noDecimals": "This currency has no decimal places.",
+        "amountMax": "The maximum amount is {{maximum}}.",
+        "depositRange": "Enter a deposit above zero and no higher than the price.",
+        "currencyChanged": "The studio currency changed. Close and reopen the appointment.",
         "amount": "Enter a valid amount, for example 1500 or 1500.50.",
         "mapsUrl": "Paste a link that starts with https://"
       },
