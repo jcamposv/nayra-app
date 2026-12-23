@@ -85,11 +85,3 @@ export function weekdayInitials(): string[] {
     formatter({ weekday: "narrow" }, "UTC").format(new Date(Date.UTC(2026, 10, 30 + i, 12))),
   );
 }
-
-export function formatMoney(cents: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(i18n.language, { style: "currency", currency }).format(cents / 100);
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`;
-  }
-}

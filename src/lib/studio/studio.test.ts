@@ -278,20 +278,20 @@ describe("plan", () => {
 
 describe("montos", () => {
   it("lee montos con distintos separadores", () => {
-    assert.equal(parseAmountToCents(""), null);
-    assert.equal(parseAmountToCents("1500"), 150_000);
-    assert.equal(parseAmountToCents("1,500.50"), 150_050);
-    assert.equal(parseAmountToCents("1.500,50"), 150_050);
-    assert.equal(parseAmountToCents("1500,5"), 150_050);
-    assert.equal(parseAmountToCents("1.500"), 150_000);
-    assert.ok(Number.isNaN(parseAmountToCents("abc")));
+    assert.equal(parseAmountToCents("", "USD"), null);
+    assert.equal(parseAmountToCents("1500", "USD"), 150_000);
+    assert.equal(parseAmountToCents("1,500.50", "USD"), 150_050);
+    assert.equal(parseAmountToCents("1.500,50", "USD"), 150_050);
+    assert.equal(parseAmountToCents("1500,5", "USD"), 150_050);
+    assert.equal(parseAmountToCents("1.500", "USD"), 150_000);
+    assert.ok(Number.isNaN(parseAmountToCents("abc", "USD")));
   });
 
   it("vuelve a texto editable", () => {
-    assert.equal(centsToInput(150_000), "1500");
-    assert.equal(centsToInput(150_050), "1500.50");
-    assert.equal(centsToInput(150_050, "es-ES"), "1500,50");
-    assert.equal(centsToInput(null), "");
+    assert.equal(centsToInput(150_000, "USD"), "1500");
+    assert.equal(centsToInput(150_050, "USD"), "1500.50");
+    assert.equal(centsToInput(150_050, "USD", "es-ES"), "1500,50");
+    assert.equal(centsToInput(null, "USD"), "");
   });
 });
 
