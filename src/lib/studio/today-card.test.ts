@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { Linking, router } from "../../../scripts/test/today-runtime.ts";
+import deviceI18n, { Linking, router } from "../../../scripts/test/today-runtime.ts";
 import type { TodayAction } from "./today.ts";
 
 const { TodayCard } = await import("../../components/studio/today-card.tsx");
@@ -14,7 +14,7 @@ const item = {
   whatsappUrl: null,
 };
 
-test("shows the exact studio-local cutoff, uses native routes and opens the original draft", async (context) => {
+test("shows the studio-local expiry date, uses native routes and opens the original draft", async (context) => {
   const actions: TodayAction[] = [
     { ...item, kind: "expiring", expiresAt: expiration },
     { ...item, kind: "balance", startsAt: expiration, dueCents: 15000, currency: "COP" },
@@ -35,7 +35,7 @@ test("shows the exact studio-local cutoff, uses native routes and opens the orig
   });
   try {
     const date = new Intl.DateTimeFormat("en-US", {
-      day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica",
+      day: "numeric", month: "short", year: "numeric", timeZone: "America/Costa_Rica",
     }).format(new Date(expiration));
     const output = JSON.stringify(root.toJSON());
     assert.ok(output.includes(`studio.today.expiring ${date}`));
@@ -55,6 +55,37 @@ test("shows the exact studio-local cutoff, uses native routes and opens the orig
     assert.equal(linked.mock.calls[0].arguments[0], actions[3].whatsappUrl);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test("shows only the studio-local expiry day in every app language", async () => {
+  const original = deviceI18n.language;
+  try {
+    for (const [language, timeZone, expiresAt, date] of [
+      // 01:31 UTC del 28 todavía es el 27 en Costa Rica.
+      ["es", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 dic 2026"],
+      ["es-ES", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 dic 2026"],
+      ["en", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "Dec 27, 2026"],
+      ["pt-BR", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 de dez. de 2026"],
+      // 18:45 UTC del 27 ya es el 28 en Katmandú (+5:45).
+      ["es", "Asia/Kathmandu", "2026-12-27T18:45:00.000Z", "28 dic 2026"],
+    ]) {
+      deviceI18n.language = language;
+      const state: import("./today.ts").TodayState = {
+        kind: "ready", data: { actions: [{ ...item, kind: "expiring", expiresAt }], incomplete: false },
+      };
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(createElement(TodayCard, {
+          state, loading: false, timeZone, onRetry: () => {},
+        }));
+      });
+      const output = JSON.stringify(root.toJSON());
+      await act(async () => root.unmount());
+      assert.ok(output.includes(`studio.today.expiring ${date}"`), `${language} ${timeZone}: ${output}`);
+    }
+  } finally {
+    deviceI18n.language = original;
   }
 });
 

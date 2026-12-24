@@ -15,6 +15,13 @@ export function formatMoney(amount: number, currency: unknown, locale: string): 
   const code = currencyCode(currency) ?? "USD";
   const digits = minorUnits(code);
   const major = amount / 10 ** digits;
+  // `es` (LATAM) se escribe como en la web, «USD 1,234.50», sin depender del
+  // Intl del teléfono: Hermes cambia el símbolo y el espacio según el sistema.
+  if (locale === "es") {
+    const [whole, fraction] = Math.abs(major).toFixed(digits).split(".");
+    const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+    return `${major < 0 ? "-" : ""}${code}\u00a0${grouped}${fraction ? `.${fraction}` : ""}`;
+  }
   const key = `${locale}|${code}`;
   try {
     let formatter = formatters.get(key);

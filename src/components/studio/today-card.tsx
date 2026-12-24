@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 
 import { Notice, Section } from "@/components/studio/ui";
-import { formatDateTime } from "@/lib/studio/format";
+import { formatDate, formatDateTime } from "@/lib/studio/format";
 import { studioAlert } from "@/lib/studio/studio-alert";
 import {
   todayDestination,
@@ -21,7 +21,7 @@ function TodayActionRow({ action, timeZone }: { action: TodayAction; timeZone: s
   const whatsApp = todayWhatsAppLink(action.whatsappUrl);
   const values = {
     date: action.kind === "expiring"
-      ? formatDateTime(action.expiresAt, timeZone)
+      ? formatDate(action.expiresAt, timeZone)
       : action.kind === "conversation" ? formatDateTime(action.lastInboundAt, timeZone) : "",
     amount: action.kind === "balance"
       ? formatMoney(action.dueCents, action.currency, i18n.language)
