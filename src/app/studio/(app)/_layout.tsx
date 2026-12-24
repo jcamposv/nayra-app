@@ -8,12 +8,12 @@ import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
+import { PlanRequired } from "@/components/studio/plan-required";
 import { StudioContentVisible } from "@/components/studio/studio-modal";
 import { LoadingState, MessageState } from "@/components/studio/ui";
 import { useBiometricKind } from "@/lib/studio/biometrics";
 import { StudioBoundary } from "@/lib/studio/privacy-view";
 import { useBiometricLock } from "@/lib/studio/use-biometric-lock";
-import { canLinkToBilling } from "@/lib/studio/plan";
 import { StudioRecoveryActive } from "@/lib/studio/studio-route";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
@@ -43,40 +43,6 @@ function Blocked({ reason }: { reason: "no_studio" | "email_unverified" }) {
           onPress={() => void WebBrowser.openBrowserAsync(API_BASE)}
         />
         <Button label={t("studio.blocked.retry")} variant="ghost" onPress={() => void reload()} />
-        <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />
-      </View>
-    </SafeAreaView>
-  );
-}
-
-/**
- * El plan (Gratis) no incluye la app. Solo informa: el botón a la facturación
- * aparece en la web, no en iOS ni Android (ver `canLinkToBilling`). «Ya mejoré
- * mi plan» vuelve a pedir `/me` y no llama a nada más.
- */
-function PlanRequired() {
-  const { t } = useTranslation();
-  const { me, reload, signOut } = useStudio();
-  const upgradeUrl = me?.plan.upgradeUrl ?? API_BASE;
-  return (
-    <SafeAreaView style={styles.blocked}>
-      <Logo size={32} />
-      <Text style={styles.blockedTitle} accessibilityRole="header">
-        {t("studio.plan.title")}
-      </Text>
-      <Text style={styles.blockedBody}>{t("studio.plan.body")}</Text>
-      <View style={styles.blockedActions}>
-        {canLinkToBilling(Platform.OS) ? (
-          <Button
-            label={t("studio.plan.upgrade")}
-            onPress={() => void WebBrowser.openBrowserAsync(upgradeUrl)}
-          />
-        ) : null}
-        <Button
-          label={t("studio.plan.recheck")}
-          variant={canLinkToBilling(Platform.OS) ? "ghost" : "primary"}
-          onPress={() => void reload()}
-        />
         <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />
       </View>
     </SafeAreaView>

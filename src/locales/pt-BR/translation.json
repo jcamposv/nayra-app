@@ -273,10 +273,12 @@
       "retry": "Já fiz, tentar de novo"
     },
     "plan": {
-      "title": "O app requer um plano compatível",
+      "title": "Você não pode usar o app por enquanto",
       "body": "Seu plano atual não inclui o app para fotógrafos.",
       "upgrade": "Melhorar meu plano",
-      "recheck": "Já melhorei meu plano"
+      "recheck": "Verificar acesso",
+      "trialEndedTitle": "Seu teste terminou",
+      "trialEndedBody": "O plano Grátis não inclui o app."
     },
     "lock": {
       "title": "A Nayra está bloqueada",

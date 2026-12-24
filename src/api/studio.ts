@@ -52,7 +52,16 @@ export type Me = {
   user: { id: string; email: string; emailVerified: boolean };
   studio: { id: string; name: string; locale: string; timezone: string; currency: string };
   /** `upgradeUrl`: la facturación en la web (nayra #109). */
-  plan: { id: string; paying: boolean; upgradeUrl?: string };
+  plan: {
+    id: string;
+    paying: boolean;
+    upgradeUrl?: string;
+    /**
+     * Por qué el plan no incluye la app. `"trial_ended"`: terminó la prueba y
+     * quedó en Gratis sin haber pagado. Ausente en el servidor actual.
+     */
+    appLockReason?: string | null;
+  };
   /** `app: false` en Gratis: la app no está en el plan (nayra #109). */
   modules: { app?: boolean; galleries: boolean; agenda: boolean; finance: boolean };
 };

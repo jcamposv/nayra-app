@@ -264,10 +264,12 @@
       "retry": "Done, try again"
     },
     "plan": {
-      "title": "The app requires a supported plan",
+      "title": "You can't use the app right now",
       "body": "Your current plan doesn't include the photographer app.",
       "upgrade": "Upgrade my plan",
-      "recheck": "I've upgraded my plan"
+      "recheck": "Check access",
+      "trialEndedTitle": "Your trial ended",
+      "trialEndedBody": "The Free plan doesn't include the app."
     },
     "lock": {
       "title": "Nayra is locked",

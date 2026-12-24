@@ -174,3 +174,35 @@ test("pending recovery belongs to the foreground, unlocked studio session", asyn
     await client.auth.stopAutoRefresh();
   }
 });
+
+test("la cuenta sin plan se desbloquea sola al volver a la app, sin perder la sesión", async (context) => {
+  const { client } = loadedStudio(context);
+  let paid = false;
+  context.mock.method(globalThis, "fetch", async () => Response.json({
+    modules: { app: paid },
+    plan: paid ? { id: "starter" } : { id: "free", appLockReason: "trial_ended" },
+    user: { id: "photographer" },
+  }));
+  let state!: ReturnType<typeof useStudio>;
+  function ReadState() {
+    state = useStudio();
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(state.status, "plan");
+    assert.equal(state.me?.plan.appLockReason, "trial_ended");
+
+    paid = true;
+    await act(async () => device.appState("active"));
+    assert.equal(state.status, "ready");
+    assert.equal((await client.auth.getSession()).data.session !== null, true);
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});

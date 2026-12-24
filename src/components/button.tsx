@@ -63,6 +63,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.lg,
+    // Con letra grande la etiqueta ocupa varias líneas.
+    paddingVertical: spacing.sm,
     borderRadius: radius.sm,
   },
   primary: { backgroundColor: colors.primary },
@@ -79,10 +81,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemibold,
     color: colors.onPrimary,
     fontSize: 16,
+    textAlign: "center",
   },
   ghostLabel: {
     fontFamily: fonts.sansSemibold,
     color: colors.foreground,
     fontSize: 16,
+    textAlign: "center",
   },
 });
