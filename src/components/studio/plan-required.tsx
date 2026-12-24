@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
+import { useLayout } from "@/lib/layout";
 import { canLinkToBilling, planLockText } from "@/lib/studio/plan";
 import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
@@ -14,26 +15,44 @@ import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 /**
  * El plan no incluye la app. Solo informa: el botón a la facturación aparece
  * en la web, no en iOS ni Android (ver `canLinkToBilling`). «Comprobar acceso»
- * vuelve a pedir `/me` y no llama a nada más. Con scroll: en un teléfono
+ * vuelve a pedir `/me`, no llama a nada más y, si sigue igual, lo dice. Con scroll: en un teléfono
  * pequeño y letra grande los botones no quedan fuera.
  */
 export function PlanRequired() {
   const { t } = useTranslation();
-  const { me, reload, signOut } = useStudio();
+  const { me, recheckPlan, signOut } = useStudio();
+  const { contentWidth } = useLayout();
+  const [checking, setChecking] = useState(false);
+  const [stillLocked, setStillLocked] = useState(false);
   const text = planLockText(me);
   const title = t(text.title);
   const body = t(text.body);
   const billing = canLinkToBilling(Platform.OS);
 
-  // La causa puede llegar con la pantalla ya puesta. En Android lo anuncia la
-  // región viva; en iOS hay que decirlo.
+  // La causa puede llegar con la pantalla ya puesta. Al abrirla, VoiceOver ya
+  // la lee; en Android el cambio lo anuncia la región viva.
+  const message = `${title}. ${body}`;
+  const shown = useRef(message);
   useEffect(() => {
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(`${title}. ${body}`);
-  }, [title, body]);
+    if (shown.current === message) return;
+    shown.current = message;
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+
+  async function recheck() {
+    setChecking(true);
+    setStillLocked(false);
+    const locked = await recheckPlan();
+    setChecking(false);
+    setStillLocked(locked);
+    if (locked && Platform.OS === "ios") {
+      AccessibilityInfo.announceForAccessibility(t("studio.plan.stillLocked"));
+    }
+  }
 
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentWidth }]}>
         <Logo size={32} />
         <View style={styles.message} accessibilityLiveRegion="polite">
           <Text style={styles.title} accessibilityRole="header">
@@ -48,10 +67,15 @@ export function PlanRequired() {
               onPress={() => void WebBrowser.openBrowserAsync(me?.plan.upgradeUrl ?? API_BASE)}
             />
           ) : null}
+          {/* La región existe siempre: TalkBack anuncia lo que aparece dentro. */}
+          <View accessibilityLiveRegion="polite">
+            {stillLocked ? <Text style={styles.body}>{t("studio.plan.stillLocked")}</Text> : null}
+          </View>
           <Button
             label={t("studio.plan.recheck")}
             variant={billing ? "ghost" : "primary"}
-            onPress={() => void reload()}
+            loading={checking}
+            onPress={() => void recheck()}
           />
           <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />
         </View>
@@ -64,6 +88,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
   content: {
     flexGrow: 1,
+    width: "100%",
+    alignSelf: "center",
     justifyContent: "center",
     padding: spacing.lg,
     gap: spacing.md,

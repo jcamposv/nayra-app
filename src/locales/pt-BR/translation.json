@@ -277,7 +277,8 @@
       "body": "Seu plano atual não inclui o app para fotógrafos.",
       "upgrade": "Melhorar meu plano",
       "recheck": "Verificar acesso",
-      "trialEndedTitle": "Seu teste terminou",
+      "trialEndedTitle": "Seu período de teste terminou",
+      "stillLocked": "Você ainda não tem acesso.",
       "trialEndedBody": "O plano Grátis não inclui o app."
     },
     "lock": {

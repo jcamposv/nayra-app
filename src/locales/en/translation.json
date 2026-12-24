@@ -268,7 +268,8 @@
       "body": "Your current plan doesn't include the photographer app.",
       "upgrade": "Upgrade my plan",
       "recheck": "Check access",
-      "trialEndedTitle": "Your trial ended",
+      "trialEndedTitle": "Your trial has ended",
+      "stillLocked": "You don't have access yet.",
       "trialEndedBody": "The Free plan doesn't include the app."
     },
     "lock": {

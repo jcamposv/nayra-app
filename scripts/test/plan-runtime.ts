@@ -7,6 +7,8 @@ export const View = "View";
 export const Text = "Text";
 export const ScrollView = "ScrollView";
 export const SafeAreaView = "SafeAreaView";
+export const MessageState = "MessageState";
+export const useWindowDimensions = () => ({ width: 1024 });
 export const Button = "Button";
 export const Logo = "Logo";
 export const StyleSheet = { create: <T>(value: T) => value };
@@ -24,6 +26,10 @@ export const screen = {
   announced: [] as string[],
   opened: [] as string[],
   reloads: 0,
+  checks: 0,
+  signOuts: 0,
+  /** Lo que responde «Comprobar acceso»: si la app sigue sin acceso. */
+  recheck: async () => true,
 };
 export const Platform = {
   get OS() {
@@ -36,8 +42,13 @@ export const AccessibilityInfo = {
 export const openBrowserAsync = async (url: string) => void screen.opened.push(url);
 export const useStudio = () => ({
   me: screen.me,
+  loadError: "errors.offline",
   reload: async () => void (screen.reloads += 1),
-  signOut: async () => {},
+  recheckPlan: () => {
+    screen.checks += 1;
+    return screen.recheck();
+  },
+  signOut: async () => void (screen.signOuts += 1),
 });
 
 /** Los textos de verdad, para comprobar lo que lee el fotógrafo. */
@@ -50,7 +61,7 @@ export const useTranslation = () => ({
 
 const adapters = new Set([
   "react-native", "react-native-safe-area-context", "expo-web-browser", "react-i18next",
-  "@/api/studio", "@/components/button", "@/components/logo", "@/lib/studio/studio-context", "@/lib/theme",
+  "@/api/studio", "@/components/button", "@/components/studio/ui", "@/components/logo", "@/lib/studio/studio-context", "@/lib/theme",
 ]);
 registerHooks({
   resolve(id, context, next) {

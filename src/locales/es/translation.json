@@ -278,6 +278,7 @@
       "upgrade": "Mejorar mi plan",
       "recheck": "Comprobar acceso",
       "trialEndedTitle": "Tu prueba terminó",
+      "stillLocked": "Aún no tienes acceso.",
       "trialEndedBody": "El plan Gratis no incluye la app."
     },
     "lock": {

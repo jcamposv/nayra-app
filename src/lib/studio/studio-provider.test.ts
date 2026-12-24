@@ -206,3 +206,75 @@ test("la cuenta sin plan se desbloquea sola al volver a la app, sin perder la se
     await client.auth.stopAutoRefresh();
   }
 });
+
+test("«Comprobar acceso» pide el perfil sin quitar la pantalla y dice si sigue bloqueada", async (context) => {
+  const { client } = loadedStudio(context);
+  let paid = false;
+  let offline = false;
+  const request = context.mock.method(globalThis, "fetch", async () => {
+    if (offline) throw new TypeError("Network request failed");
+    return Response.json({ modules: { app: paid }, user: { id: "photographer" } });
+  });
+  let state!: ReturnType<typeof useStudio>;
+  const seen: string[] = [];
+  function ReadState() {
+    state = useStudio();
+    seen.push(state.status);
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(state.status, "plan");
+    seen.length = 0;
+
+    // Dos a la vez comparten un solo `/me` y la misma respuesta.
+    const calls = request.mock.callCount();
+    await act(async () => {
+      assert.deepEqual(await Promise.all([state.recheckPlan(), state.recheckPlan()]), [true, true]);
+    });
+    assert.equal(request.mock.callCount(), calls + 1);
+    assert.deepEqual(new Set(seen), new Set(["plan"]));
+
+    offline = true;
+    await act(async () => assert.equal(await state.recheckPlan(), false));
+    assert.equal(state.status, "error");
+    offline = false;
+    await act(async () => device.appState("active"));
+    assert.equal(state.status, "plan");
+
+    paid = true;
+    await act(async () => assert.equal(await state.recheckPlan(), false));
+    assert.equal(state.status, "ready");
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("desde la pantalla de error sin conexión, cerrar sesión borra la sesión", async (context) => {
+  const { client, profile } = loadedStudio(context);
+  profile.mock.mockImplementation(async () => { throw new TypeError("Network request failed"); });
+  let state!: ReturnType<typeof useStudio>;
+  function ReadState() {
+    state = useStudio();
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(state.status, "error");
+    await act(async () => { await state.signOut(); });
+    assert.equal(state.status, "signedOut");
+    assert.equal((await client.auth.getSession()).data.session, null);
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});

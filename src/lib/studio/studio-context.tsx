@@ -64,6 +64,11 @@ type StudioState = {
   cancelMfa: () => Promise<void>;
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
+  /**
+   * Vuelve a pedir `/me` sin quitar la pantalla del plan. `true`: la app
+   * sigue sin acceso.
+   */
+  recheckPlan: () => Promise<boolean>;
 };
 
 /** Reintento del perfil sin red: 3 s, 6 s, 12 s… hasta 30 s. */
@@ -102,22 +107,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const [recovery, setRecovery] = useState<StudioState["recovery"]>(null);
-  // Época de la sesión cuyo perfil se está pidiendo, o `null`.
-  const loading = useRef<number | null>(null);
+  // El perfil que se está pidiendo y la época de su sesión, o `null`.
+  const loading = useRef<{ epoch: number; locked: Promise<boolean> } | null>(null);
   // La primera lectura de red puede adelantarse al fallo del arranque.
   // Sólo la misma sesión puede consumirla al terminar esa carga.
   const pendingConnection = useRef<number | null>(null);
   const retryProfile = useRef<(() => void) | null>(null);
 
-  const loadMe = useCallback(async () => {
-    const epoch = mfaFlow.epoch();
-    if (loading.current === epoch) return;
-    loading.current = epoch;
+  /** `true` si el servidor confirma que el plan no incluye la app. */
+  const fetchMe = useCallback(async (epoch: number): Promise<boolean> => {
     try {
       const profile = await getMe();
       // La sesión se cerró (o entró otra) con `/me` en el aire: ese perfil
       // ya no es de nadie.
-      if (epoch !== mfaFlow.epoch()) return;
+      if (epoch !== mfaFlow.epoch()) return false;
       mfaFlow.profileLoaded();
       setMe(profile);
       setBlocked(null);
@@ -127,7 +130,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (!appIncluded(profile)) {
         setStatus("plan");
         void setMode("studio");
-        return;
+        return true;
       }
       setStatus("ready");
       setRecovery({ source: "profile", epoch });
@@ -138,30 +141,44 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         console.warn("No se pudo registrar el teléfono para avisos", cause);
       });
     } catch (cause) {
-      if (epoch !== mfaFlow.epoch()) return;
+      if (epoch !== mfaFlow.epoch()) return false;
       if (cause instanceof StudioApiError) {
         if (cause.code === "no_studio" || cause.code === "email_unverified") {
           setBlocked(cause.code);
           setStatus("blocked");
-          return;
+          return false;
         }
         if (cause.code === "plan_required") {
           setStatus("plan");
-          return;
+          return true;
         }
         // El 401 ya lo resolvió `onUnauthorized`, y el segundo paso,
         // `onMfaRequired`.
-        if (cause.code === "unauthorized" || cause.code === "mfa_required") return;
+        if (cause.code === "unauthorized" || cause.code === "mfa_required") return false;
         setLoadError(cause.code === "offline" ? "errors.offline" : "errors.generic");
       } else {
         console.error("No se pudo cargar el perfil del estudio", cause);
         setLoadError("errors.generic");
       }
       setStatus("error");
-    } finally {
-      if (loading.current === epoch) loading.current = null;
     }
+    return false;
   }, []);
+
+  // Con un `/me` de la misma sesión en camino, se espera ese.
+  const checkAccess = useCallback((): Promise<boolean> => {
+    const epoch = mfaFlow.epoch();
+    if (loading.current?.epoch === epoch) return loading.current.locked;
+    const locked = fetchMe(epoch).finally(() => {
+      if (loading.current?.locked === locked) loading.current = null;
+    });
+    loading.current = { epoch, locked };
+    return locked;
+  }, [fetchMe]);
+
+  const loadMe = useCallback(async () => {
+    await checkAccess();
+  }, [checkAccess]);
 
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
@@ -356,8 +373,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       cancelMfa: mfaFlow.cancel,
       signOut,
       reload,
+      recheckPlan: checkAccess,
     }),
-    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, signOut, reload],
+    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, signOut, reload, checkAccess],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

@@ -7,10 +7,11 @@ import { useTranslation } from "react-i18next";
 import { API_BASE } from "@/api/studio";
 import { Button } from "@/components/button";
 import { Logo } from "@/components/logo";
+import { LoadError } from "@/components/studio/load-error";
 import { MfaChallenge } from "@/components/studio/mfa/challenge";
 import { PlanRequired } from "@/components/studio/plan-required";
 import { StudioContentVisible } from "@/components/studio/studio-modal";
-import { LoadingState, MessageState } from "@/components/studio/ui";
+import { LoadingState } from "@/components/studio/ui";
 import { useBiometricKind } from "@/lib/studio/biometrics";
 import { StudioBoundary } from "@/lib/studio/privacy-view";
 import { useBiometricLock } from "@/lib/studio/use-biometric-lock";
@@ -61,7 +62,7 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 
 export default function StudioAppLayout() {
   const { t } = useTranslation();
-  const { status, sessionCurrent, blocked, loadError, reload, signOut } = useStudio();
+  const { status, sessionCurrent, blocked, signOut } = useStudio();
   const { ready, enabled, locked, cycle, onResume, unlock, canRecover } = useBiometricLock(status === "ready", sessionCurrent);
   const biometric = useBiometricKind();
   const insets = useSafeAreaInsets();
@@ -81,16 +82,7 @@ export default function StudioAppLayout() {
   } else if (status === "plan") {
     overlay = <PlanRequired />;
   } else if (status === "error") {
-    overlay = (
-      <SafeAreaView style={styles.root}>
-        <MessageState
-          title={t("studio.errors.loadTitle")}
-          body={t(loadError ?? "errors.generic")}
-          actionLabel={t("studio.common.retry")}
-          onAction={() => void reload()}
-        />
-      </SafeAreaView>
-    );
+    overlay = <LoadError />;
   } else if (locked) {
     overlay = (
       <SafeAreaView style={styles.blocked}>
