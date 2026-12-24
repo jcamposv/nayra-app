@@ -17,6 +17,8 @@ type Props = {
   loading?: boolean;
   variant?: "primary" | "ghost";
   style?: StyleProp<ViewStyle>;
+  /** Tope de la letra, para etiquetas con una palabra que no cabe entera. */
+  maxFontSizeMultiplier?: number;
 };
 
 /** Pressable y no TouchableOpacity: es la API vigente y respeta el feedback
@@ -28,6 +30,7 @@ export const Button = memo(function Button({
   loading = false,
   variant = "primary",
   style,
+  maxFontSizeMultiplier,
 }: Props) {
   const isPrimary = variant === "primary";
   return (
@@ -49,7 +52,10 @@ export const Button = memo(function Button({
       {loading ? (
         <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.foreground} />
       ) : (
-        <Text style={isPrimary ? styles.primaryLabel : styles.ghostLabel}>
+        <Text
+          style={isPrimary ? styles.primaryLabel : styles.ghostLabel}
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
+        >
           {label}
         </Text>
       )}
@@ -63,6 +69,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.lg,
+    // Con letra grande la etiqueta ocupa varias líneas.
+    paddingVertical: spacing.sm,
     borderRadius: radius.sm,
   },
   primary: { backgroundColor: colors.primary },
@@ -79,10 +87,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemibold,
     color: colors.onPrimary,
     fontSize: 16,
+    textAlign: "center",
   },
   ghostLabel: {
     fontFamily: fonts.sansSemibold,
     color: colors.foreground,
     fontSize: 16,
+    textAlign: "center",
   },
 });

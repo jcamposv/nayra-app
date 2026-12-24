@@ -104,7 +104,7 @@
       "retry": "Ya lo he hecho, reintentar"
     },
     "plan": {
-      "recheck": "Ya he mejorado mi plan"
+      "trialEndedTitle": "Tu prueba ha terminado"
     },
     "lock": {
       "body": "Desbloquea con reconocimiento facial o huella para ver tu estudio.",

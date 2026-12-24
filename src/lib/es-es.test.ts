@@ -53,7 +53,9 @@ describe("capa es-ES", () => {
     assert.equal(i18n.t("access.title"), "Introduce tu código");
     assert.equal(i18n.t("access.submit"), "Abrir mi galería");
     assert.equal(i18n.t("download.save.all", { count: 2 }), "Guardar en el móvil (2 fotos)");
-    assert.equal(i18n.t("studio.plan.title"), "La app requiere un plan compatible");
+    assert.equal(i18n.t("studio.plan.title"), "No puedes usar la app por ahora");
+    assert.equal(i18n.t("studio.plan.trialEndedTitle"), "Tu prueba ha terminado");
+    assert.equal(i18n.t("studio.plan.trialEndedBody"), "El plan Gratis no incluye la app.");
     assert.equal(i18n.t("studio.plan.body"), "Tu plan actual no incluye la app para fotógrafos.");
     // El interruptor de actividad: la etiqueta cae a es y la pista es-ES manda.
     assert.equal(

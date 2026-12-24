@@ -249,18 +249,51 @@ describe("plan", () => {
     assert.equal(canLinkToBilling("android"), false);
   });
 
-  it("tiene los textos de la pantalla del plan en los tres idiomas", () => {
-    const keys = ["es", "en", "pt-BR"].map((locale) => {
+  it("los textos nativos del plan no dan precios ni direcciones, ni invitan a pagar", () => {
+    const read = (locale: string): Record<string, string> => {
       const url = new URL(`../../locales/${locale}/translation.json`, import.meta.url);
-      const plan = JSON.parse(readFileSync(url, "utf8")).studio.plan as Record<string, string>;
-      for (const value of Object.values(plan)) {
-        assert.ok(value.trim().length > 0);
-        assert.doesNotMatch(value, /\b(?:Gratis|Starter|Esencial|Essencial|Estudio|Estúdio|Negocio|Negócio|carrete|Costa Rica)\b/iu, locale);
+      return JSON.parse(readFileSync(url, "utf8")).studio.plan ?? {};
+    };
+    const price = /[$€£¢₡]|\d\s*(?:USD|EUR|CRC|BRL)|\/\s*(?:mes|m[eê]s|month)|(?<!\p{L})(?:preci|pre[cç]o|price)/iu;
+    const address = /https?:|www\.|\.(?:app|com|io|net|cr)(?!\p{L})/iu;
+    const invitation = /(?<!\p{L})(?:mejor|upgrad|melhor|assin|suscr|subscri|compra|cómpra|buy|purchas|pag[aáu]|pay|contrat|visit|web)/iu;
+    const others = [
+      // Monedas en palabra, el código antes del número y el precio por periodo.
+      /(?<!\p{L})(?:d[oó]lar|dollar|euro|reais|col[oó]n|colones)/iu,
+      /(?<!\p{L})(?:USD|EUR|CRC|BRL)\s*\d/iu,
+      /\d\s*\/\s*\p{L}/u,
+      // Cualquier dominio.
+      /\p{L}\.\p{L}{2,}/u,
+      /(?<!\p{L})(?:actualiz|cambi[ae] (?:de|tu) plan|elig|hazte|go pro|sitio|site|website|portal)/iu,
+    ];
+    const planName = /(?<!\p{L})(?:Gratis|Grátis|Free|Starter|Esencial|Essencial|Estudio|Estúdio|Negocio|Negócio|carrete|Costa Rica)(?!\p{L})/iu;
+    // La única mención permitida: la prueba terminada, con la causa confirmada
+    // por el servidor, y solo con este texto exacto.
+    const namesPlan: Record<string, string> = {
+      es: "El plan Gratis no incluye la app.",
+      "es-ES": "El plan Gratis no incluye la app.",
+      en: "The Free plan doesn't include the app.",
+      "pt-BR": "O plano Grátis não inclui o app.",
+    };
+
+    const base = read("es");
+    const layers = { es: base, "es-ES": { ...base, ...read("es-ES") }, en: read("en"), "pt-BR": read("pt-BR") };
+    for (const [locale, plan] of Object.entries(layers)) {
+      assert.deepEqual(Object.keys(plan).sort(), Object.keys(base).sort(), locale);
+      for (const [key, value] of Object.entries(plan)) {
+        const where = `${locale} ${key}: ${value}`;
+        assert.ok(value.trim().length > 0, where);
+        // `upgrade` es el botón a la facturación: solo se pinta en la web.
+        if (key === "upgrade") continue;
+        assert.doesNotMatch(value, price, where);
+        assert.doesNotMatch(value, address, where);
+        assert.doesNotMatch(value, invitation, where);
+        for (const other of others) assert.doesNotMatch(value, other, where);
+        if (key !== "trialEndedBody" || value !== namesPlan[locale]) {
+          assert.doesNotMatch(value, planName, where);
+        }
       }
-      return Object.keys(plan).sort().join(",");
-    });
-    assert.equal(keys[0], "body,recheck,title,upgrade");
-    assert.deepEqual(new Set(keys).size, 1);
+    }
   });
 
   it("el interruptor de actividad de la galería tiene textos en los tres idiomas", () => {

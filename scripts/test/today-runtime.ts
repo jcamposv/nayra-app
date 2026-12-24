@@ -12,6 +12,7 @@ export const colors = {};
 export const fonts = {};
 export const fontSize = {};
 export const spacing = {};
+export const radius = {};
 export const router = { push: (_destination: unknown) => {} };
 export const Linking = { openURL: async (_url: string) => {} };
 export const studioAlert = () => {};
