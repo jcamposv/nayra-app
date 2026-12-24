@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { screen } from "../../../scripts/test/plan-runtime.ts";
 
+const spanish = JSON.parse(readFileSync(new URL("../../locales/es/translation.json", import.meta.url), "utf8"));
 const { PlanRequired } = await import("../../components/studio/plan-required.tsx");
 
 /** `/me` de una cuenta sin la app; `plan` añade lo que mande el servidor. */
@@ -99,6 +101,15 @@ test("si al comprobar nada cambió, lo muestra y lo anuncia", async () => {
       assert.equal(view.buttons()[0].props.loading, false);
       assert.ok(view.texts().includes(text));
       assert.deepEqual(screen.announced, platform === "ios" ? [text] : []);
+
+      // Otra vez: el aviso se va mientras carga y se vuelve a decir.
+      const again = Promise.withResolvers<boolean>();
+      screen.recheck = () => again.promise;
+      await act(async () => view.buttons()[0].props.onPress());
+      assert.ok(!view.texts().includes(text));
+      await act(async () => again.resolve(true));
+      assert.ok(view.texts().includes(text));
+      assert.deepEqual(screen.announced, platform === "ios" ? [text, text] : []);
       await view.close();
     }
   }
@@ -121,6 +132,18 @@ test("en iOS solo anuncia la causa si cambia con la pantalla puesta", async () =
   await view.close();
 });
 
+test("si la causa cambia al comprobar, anuncia solo la nueva", async () => {
+  const view = await show(me());
+  screen.recheck = async () => {
+    screen.me = me({ appLockReason: "trial_ended" });
+    return true;
+  };
+  await act(async () => view.buttons()[0].props.onPress());
+  assert.deepEqual(screen.announced, ["Tu prueba terminó. El plan Gratis no incluye la app."]);
+  assert.ok(!view.texts().includes("Aún no tienes acceso."));
+  await view.close();
+});
+
 test("en tableta el contenido no ocupa todo el ancho", async () => {
   const view = await show(me());
   assert.equal(view.scrolls()[0].props.contentContainerStyle[1].maxWidth, 560);
@@ -129,17 +152,58 @@ test("en tableta el contenido no ocupa todo el ancho", async () => {
 
 const { LoadError } = await import("../../components/studio/load-error.tsx");
 
-test("la pantalla de error deja reintentar y cerrar sesión", async () => {
-  Object.assign(screen, { language: "es", reloads: 0, signOuts: 0 });
+async function showError(platform: string) {
+  Object.assign(screen, {
+    platform, language: "es", reloads: 0, signOuts: 0, alerts: [], signOut: async () => {},
+  });
   let root!: ReactTestRenderer;
   await act(async () => { root = create(createElement(LoadError)); });
-  const only = (type: string) => root.root.findAll((node) => String(node.type) === type);
-  assert.equal(only("Button")[0].props.label, "Cerrar sesión");
-  await act(async () => {
-    only("MessageState")[0].props.onAction();
-    only("Button")[0].props.onPress();
-  });
-  assert.equal(screen.reloads, 1);
+  const only = (type: string) => root.root.findAll((node) => String(node.type) === type)[0];
+  return { only, close: () => act(async () => root.unmount()) };
+}
+
+test("la pantalla de error reintenta y confirma antes de cerrar sesión, con carga", async () => {
+  for (const platform of ["ios", "android"]) {
+    const view = await showError(platform);
+    await act(async () => view.only("MessageState").props.onAction());
+    assert.equal(screen.reloads, 1);
+
+    assert.equal(view.only("Button").props.label, "Cerrar sesión");
+    await act(async () => view.only("Button").props.onPress());
+    const [{ title, message, buttons }] = screen.alerts;
+    assert.deepEqual([title, message], ["¿Cerrar sesión?", spanish.studio.settings.signOutBody]);
+    assert.deepEqual(buttons.map((button) => [button.text, button.style]), [
+      ["Cancelar", "cancel"], ["Cerrar sesión", "destructive"],
+    ]);
+    assert.equal(screen.signOuts, 0);
+
+    const done = Promise.withResolvers<void>();
+    screen.signOut = () => done.promise;
+    await act(async () => buttons[1].onPress!());
+    assert.equal(screen.signOuts, 1);
+    assert.equal(view.only("Button").props.loading, true);
+    await act(async () => done.resolve());
+    assert.equal(view.only("Button").props.loading, false);
+    await view.close();
+  }
+});
+
+test("un diálogo que sobrevive a la pantalla de error no cierra la sesión", async () => {
+  const view = await showError("android");
+  await act(async () => view.only("Button").props.onPress());
+  await view.close();
+  screen.alerts[0].buttons[1].onPress!();
+  assert.equal(screen.signOuts, 0);
+});
+
+test("en la web la confirmación es la del navegador", async (context) => {
+  const answers = [false, true];
+  Object.assign(globalThis, { confirm: () => answers.shift() });
+  context.after(() => void Reflect.deleteProperty(globalThis, "confirm"));
+  const view = await showError("web");
+  await act(async () => view.only("Button").props.onPress());
+  assert.equal(screen.signOuts, 0);
+  await act(async () => view.only("Button").props.onPress());
   assert.equal(screen.signOuts, 1);
-  await act(async () => root.unmount());
+  await view.close();
 });

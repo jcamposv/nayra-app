@@ -23,7 +23,8 @@ export function PlanRequired() {
   const { me, recheckPlan, signOut } = useStudio();
   const { contentWidth } = useLayout();
   const [checking, setChecking] = useState(false);
-  const [stillLocked, setStillLocked] = useState(false);
+  /** El mensaje que había al comprobar y confirmarse que sigue sin acceso. */
+  const [lockedAfter, setLockedAfter] = useState<string | null>(null);
   const text = planLockText(me);
   const title = t(text.title);
   const body = t(text.body);
@@ -39,15 +40,19 @@ export function PlanRequired() {
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 
+  // Si la causa cambió al comprobar, no es «nada cambió»: se anuncia solo la
+  // nueva, sin un segundo aviso que la corte.
+  const notice = lockedAfter === message ? t("studio.plan.stillLocked") : null;
+  useEffect(() => {
+    if (notice && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(notice);
+  }, [notice]);
+
   async function recheck() {
     setChecking(true);
-    setStillLocked(false);
+    setLockedAfter(null);
     const locked = await recheckPlan();
     setChecking(false);
-    setStillLocked(locked);
-    if (locked && Platform.OS === "ios") {
-      AccessibilityInfo.announceForAccessibility(t("studio.plan.stillLocked"));
-    }
+    if (locked) setLockedAfter(message);
   }
 
   return (
@@ -69,7 +74,7 @@ export function PlanRequired() {
           ) : null}
           {/* La región existe siempre: TalkBack anuncia lo que aparece dentro. */}
           <View accessibilityLiveRegion="polite">
-            {stillLocked ? <Text style={styles.body}>{t("studio.plan.stillLocked")}</Text> : null}
+            {notice ? <Text style={styles.body}>{notice}</Text> : null}
           </View>
           <Button
             label={t("studio.plan.recheck")}

@@ -257,6 +257,15 @@ describe("plan", () => {
     const price = /[$€£¢₡]|\d\s*(?:USD|EUR|CRC|BRL)|\/\s*(?:mes|m[eê]s|month)|(?<!\p{L})(?:preci|pre[cç]o|price)/iu;
     const address = /https?:|www\.|\.(?:app|com|io|net|cr)(?!\p{L})/iu;
     const invitation = /(?<!\p{L})(?:mejor|upgrad|melhor|assin|suscr|subscri|compra|cómpra|buy|purchas|pag[aáu]|pay|contrat|visit|web)/iu;
+    const others = [
+      // Monedas en palabra, el código antes del número y el precio por periodo.
+      /(?<!\p{L})(?:d[oó]lar|dollar|euro|reais|col[oó]n|colones)/iu,
+      /(?<!\p{L})(?:USD|EUR|CRC|BRL)\s*\d/iu,
+      /\d\s*\/\s*\p{L}/u,
+      // Cualquier dominio.
+      /\p{L}\.\p{L}{2,}/u,
+      /(?<!\p{L})(?:actualiz|cambi[ae] (?:de|tu) plan|elig|hazte|go pro|sitio|site|website|portal)/iu,
+    ];
     const planName = /(?<!\p{L})(?:Gratis|Grátis|Free|Starter|Esencial|Essencial|Estudio|Estúdio|Negocio|Negócio|carrete|Costa Rica)(?!\p{L})/iu;
     // La única mención permitida: la prueba terminada, con la causa confirmada
     // por el servidor, y solo con este texto exacto.
@@ -279,6 +288,7 @@ describe("plan", () => {
         assert.doesNotMatch(value, price, where);
         assert.doesNotMatch(value, address, where);
         assert.doesNotMatch(value, invitation, where);
+        for (const other of others) assert.doesNotMatch(value, other, where);
         if (key !== "trialEndedBody" || value !== namesPlan[locale]) {
           assert.doesNotMatch(value, planName, where);
         }

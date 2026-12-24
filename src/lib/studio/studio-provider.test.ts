@@ -278,3 +278,60 @@ test("desde la pantalla de error sin conexión, cerrar sesión borra la sesión"
     await client.auth.stopAutoRefresh();
   }
 });
+
+test("un `/me` que responde después de cerrar sesión no devuelve a la cuenta", async (context) => {
+  const { client, profile } = loadedStudio(context);
+  profile.mock.mockImplementation(async () =>
+    Response.json({ modules: { app: false }, user: { id: "photographer" } }));
+  let state!: ReturnType<typeof useStudio>;
+  function ReadState() {
+    state = useStudio();
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(state.status, "plan");
+    const answer = Promise.withResolvers<Response>();
+    profile.mock.mockImplementation(() => answer.promise);
+    let checked!: Promise<boolean>;
+    await act(async () => { checked = state.recheckPlan(); });
+    await act(async () => { await state.signOut(); });
+    await act(async () => {
+      answer.resolve(Response.json({ modules: { app: true }, user: { id: "photographer" } }));
+      assert.equal(await checked, false);
+    });
+    assert.equal(state.status, "signedOut");
+    assert.equal(state.me, null);
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("un `plan_required` del propio `/me` cuenta como sin acceso", async (context) => {
+  const { client, profile } = loadedStudio(context);
+  profile.mock.mockImplementation(async () =>
+    Response.json({ error: "plan_required" }, { status: 403 }));
+  let state!: ReturnType<typeof useStudio>;
+  function ReadState() {
+    state = useStudio();
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(state.status, "plan");
+    await act(async () => assert.equal(await state.recheckPlan(), true));
+    assert.equal(state.status, "plan");
+  } finally {
+    await act(async () => root.unmount());
+    await client.auth.stopAutoRefresh();
+  }
+});

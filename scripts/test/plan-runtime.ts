@@ -30,6 +30,12 @@ export const screen = {
   signOuts: 0,
   /** Lo que responde «Comprobar acceso»: si la app sigue sin acceso. */
   recheck: async () => true,
+  alerts: [] as { title: string; message: string; buttons: { text: string; style: string; onPress?: () => void }[] }[],
+  signOut: async () => {},
+};
+export const Alert = {
+  alert: (title: string, message: string, buttons: (typeof screen.alerts)[number]["buttons"]) =>
+    void screen.alerts.push({ title, message, buttons }),
 };
 export const Platform = {
   get OS() {
@@ -48,7 +54,10 @@ export const useStudio = () => ({
     screen.checks += 1;
     return screen.recheck();
   },
-  signOut: async () => void (screen.signOuts += 1),
+  signOut: () => {
+    screen.signOuts += 1;
+    return screen.signOut();
+  },
 });
 
 /** Los textos de verdad, para comprobar lo que lee el fotógrafo. */
