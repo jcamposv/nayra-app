@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { getMe, recoverMfa, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
+import { endStudioSession, getMe, recoverMfa, setStudioApiHandlers, StudioApiError, type Me } from "@/api/studio";
 import i18n from "@/lib/i18n";
 import { setMode } from "@/lib/mode";
 import { inform } from "@/lib/studio/confirm";
@@ -272,6 +272,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (email: string, password: string) => {
+      endStudioSession();
       // Si se acaba de volver desde el código, ese cierre termina primero:
       // llegando después borraría la sesión nueva.
       await withinTimeout(mfaFlow.idle(), LEAVE_WAIT_MS, undefined);
@@ -286,7 +287,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [loadMe],
   );
 
+  const cancelMfa = useCallback(() => {
+    endStudioSession();
+    return mfaFlow.cancel();
+  }, []);
+
   const signOut = useCallback(async () => {
+    endStudioSession();
     mfaFlow.reset();
     setRecovery(null);
     // Primero el token de push: después ya no hay sesión para borrarlo.
@@ -370,12 +377,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       signIn,
       verifyMfa: mfaFlow.verify,
       recoverWithCode: mfaFlow.recover,
-      cancelMfa: mfaFlow.cancel,
+      cancelMfa,
       signOut,
       reload,
       recheckPlan: checkAccess,
     }),
-    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, signOut, reload, checkAccess],
+    [status, sessionCurrent, me, blocked, loadError, expired, recovery, signIn, cancelMfa, signOut, reload, checkAccess],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

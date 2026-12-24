@@ -45,6 +45,8 @@ test("explica que la prueba terminó cuando el servidor lo confirma", async () =
       // En la app nativa: comprobar y salir, sin enlace a pagar.
       assert.equal(view.buttons().length, 2);
       assert.equal(view.buttons()[0].props.label, button);
+      // Solo este botón topa la letra: su palabra larga no cabe entera.
+      assert.deepEqual(view.buttons().map((node) => node.props.maxFontSizeMultiplier), [2.5, undefined]);
       await act(async () => view.buttons()[0].props.onPress());
       assert.equal(screen.checks, 1);
       assert.deepEqual(screen.opened, []);

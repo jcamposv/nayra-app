@@ -13,6 +13,12 @@ import { useStudio } from "@/lib/studio/studio-context";
 import { colors, fonts, fontSize, serifTracking, spacing } from "@/lib/theme";
 
 /**
+ * Con letra de accesibilidad, «Comprobar» no cabe en una línea y iOS la parte.
+ * A 2,5 veces cabe hasta en pantallas de 320 pt.
+ */
+const RECHECK_MAX_SCALE = 2.5;
+
+/**
  * El plan no incluye la app. Solo informa: el botón a la facturación aparece
  * en la web, no en iOS ni Android (ver `canLinkToBilling`). «Comprobar acceso»
  * vuelve a pedir `/me`, no llama a nada más y, si sigue igual, lo dice. Con scroll: en un teléfono
@@ -80,6 +86,7 @@ export function PlanRequired() {
             label={t("studio.plan.recheck")}
             variant={billing ? "ghost" : "primary"}
             loading={checking}
+            maxFontSizeMultiplier={RECHECK_MAX_SCALE}
             onPress={() => void recheck()}
           />
           <Button label={t("studio.settings.signOut")} variant="ghost" onPress={() => void signOut()} />

@@ -7,7 +7,8 @@ import { allowedWithoutApp } from "../lib/studio/plan.ts";
  * prueba con `node --test`.
  *
  *   401 → refresca la sesión y reintenta una vez; si vuelve a fallar, avisa
- *         para cerrar sesión.
+ *         para cerrar sesión. Lo que salió con una sesión que ya se dejó
+ *         (`endSession`) no avisa de nada.
  *   403 no_studio / email_unverified → avisa para bloquear el modo fotógrafo.
  *   403 mfa_required → la cuenta tiene verificación en dos pasos y la sesión
  *         no puso el código: avisa para pedirlo. Hasta que `/me` responda
@@ -116,6 +117,11 @@ export function createStudioTransport(deps: TransportDeps) {
    * `/me` vuelva a responder.
    */
   let mfaLocked = false;
+  /**
+   * Cambia al salir o entrar a propósito. No sirve la época del segundo paso:
+   * también cambia cuando la sesión vence, y ahí sí hay que avisar.
+   */
+  let session = 0;
   let markFirstMe: () => void = () => {};
   const firstMe = new Promise<void>((resolve) => {
     markFirstMe = resolve;
@@ -168,12 +174,12 @@ export function createStudioTransport(deps: TransportDeps) {
   async function request<T>(
     path: string,
     options: RequestOptions,
-    isCurrent: () => boolean = () => true,
+    isCurrent: () => boolean,
   ): Promise<T> {
     const first = await readToken(false);
     let token = first.token;
     if (!token) {
-      handlers.onUnauthorized();
+      if (isCurrent()) handlers.onUnauthorized();
       throw new StudioApiError("unauthorized", 401);
     }
     const isRead = (options.method ?? "GET") === "GET";
@@ -252,16 +258,25 @@ export function createStudioTransport(deps: TransportDeps) {
       handlers = next;
     },
 
+    /** Antes de cerrar sesión o de entrar: lo que esté en camino ya no avisa. */
+    endSession(): void {
+      session += 1;
+    },
+
     async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+      const mine = session;
+      // Soltar el token de push es parte de salir: su 401 no es una expulsión.
+      const leaving = path === "/devices" && options.method === "DELETE";
+      const live = () => mine === session && !leaving;
       if (!deps.base) throw new StudioApiError("not_configured", 0);
       await checkPlan(path, options.method ?? "GET");
       // Después de la espera: una petición que aguardaba al primer `/me` no
       // sale si ese `/me` pidió el segundo paso.
       if (mfaLocked && path !== "/me") throw new StudioApiError("mfa_required", 403);
-      if (path !== "/me") return request<T>(path, options);
+      if (path !== "/me") return request<T>(path, options, live);
       // Si mientras tanto salió otro `/me`, este ya no decide los bloqueos:
       // puede ser de la cuenta anterior.
-      const current: Promise<T> = request<T>(path, options, () => pendingMe === current);
+      const current: Promise<T> = request<T>(path, options, () => live() && pendingMe === current);
       pendingMe = current;
       try {
         const me = (await current) as { modules?: { app?: boolean } };

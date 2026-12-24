@@ -41,6 +41,7 @@ export function setStudioApiHandlers(next: StudioHandlers): void {
 }
 
 export const recoverMfa = transport.recoverMfa;
+export const endStudioSession = transport.endSession;
 
 export function studioRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   return transport.request<T>(path, options);

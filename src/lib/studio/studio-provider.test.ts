@@ -46,14 +46,15 @@ for (const failure of ["offline", "server", "invalid", "disconnect"] as const) {
   });
 }
 
+const { createStudioTransport } = await import("../../api/studio-transport.ts");
 const { useRetryOnRecovery } = await import("./use-resource.ts");
 const { StudioApiError } = await import("../../api/studio.ts");
 const { StudioRouteProvider, StudioRecoveryActive } = await import("./studio-route.tsx");
 const { useBiometricLock } = await import("./use-biometric-lock.ts");
 const offline = new StudioApiError("offline", 0);
 
-function loadedStudio(context: TestContext) {
-  const { client, storage, storageKey } = refreshClient(context, "offline", false);
+function loadedStudio(context: TestContext, failure: "offline" | "invalid" = "offline") {
+  const { client, storage, storageKey } = refreshClient(context, failure, false);
   storage.set(storageKey, JSON.stringify({
     ...JSON.parse(storage.get(storageKey)!),
     expires_at: Math.floor(Date.now() / 1000) + 3600,
@@ -61,7 +62,7 @@ function loadedStudio(context: TestContext) {
   device.client = client;
   const profile = context.mock.method(globalThis, "fetch", async () =>
     Response.json({ modules: { app: true }, user: { id: "photographer" } }));
-  return { client, profile };
+  return { client, profile, storage, storageKey };
 }
 
 test("reconnection with a loaded profile retries only the offline page once", async (context) => {
@@ -334,4 +335,119 @@ test("un `plan_required` del propio `/me` cuenta como sin acceso", async (contex
     await act(async () => root.unmount());
     await client.auth.stopAutoRefresh();
   }
+});
+
+const lockedProfile = () => Response.json({ modules: { app: false }, user: { id: "photographer" } });
+const unauthorized = () => Response.json({ error: "unauthorized" }, { status: 401 });
+
+async function mountStudio() {
+  const view = { state: null as unknown as ReturnType<typeof useStudio>, close: async () => {} };
+  function ReadState() {
+    view.state = useStudio();
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(StudioProvider, null, createElement(ReadState)));
+  });
+  view.close = () => act(async () => root.unmount());
+  return view;
+}
+
+/** Pantalla del plan con un `/me` en el aire, que se responde a mano. */
+async function lateCheck(context: TestContext) {
+  const studio = loadedStudio(context);
+  studio.profile.mock.mockImplementation(async () => lockedProfile());
+  const view = await mountStudio();
+  await act(async () => { await studio.client.auth.getSession(); });
+  assert.equal(view.state.status, "plan");
+  const answer = Promise.withResolvers<Response>();
+  studio.profile.mock.mockImplementationOnce(() => answer.promise);
+  let checked!: Promise<boolean>;
+  await act(async () => { checked = view.state.recheckPlan(); });
+  const respond = (response: Response) => act(async () => {
+    answer.resolve(response);
+    await checked;
+  });
+  return { ...studio, view, respond };
+}
+
+test("un 401 que llega después de cerrar sesión deja el inicio de sesión limpio", async (context) => {
+  const { client, view, respond } = await lateCheck(context);
+  try {
+    await act(async () => { await view.state.signOut(); });
+    await respond(unauthorized());
+    assert.equal(view.state.status, "signedOut");
+    assert.equal(view.state.expired, false);
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("un 401 de la sesión anterior no expulsa a la cuenta que entró después", async (context) => {
+  const { client, view, respond, profile, storage, storageKey } = await lateCheck(context);
+  context.mock.method(client.auth, "signInWithPassword", async () => {
+    storage.set(storageKey, JSON.stringify({
+      access_token: "other-access-token",
+      refresh_token: "other-refresh-token",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "other" },
+    }));
+    return { data: { user: { id: "other" } }, error: null };
+  });
+  try {
+    await act(async () => { await view.state.signOut(); });
+    profile.mock.mockImplementation(async () =>
+      Response.json({ modules: { app: true }, user: { id: "other" } }));
+    await act(async () => { await view.state.signIn("other@example.test", "secret"); });
+    await respond(unauthorized());
+    assert.equal(view.state.status, "ready");
+    assert.equal(view.state.expired, false);
+    assert.equal((await client.auth.getSession()).data.session?.access_token, "other-access-token");
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("un 401 de la sesión vigente sigue avisando de que venció", async (context) => {
+  const { client, profile } = loadedStudio(context, "invalid");
+  profile.mock.mockImplementation(async () => lockedProfile());
+  const view = await mountStudio();
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    assert.equal(view.state.status, "plan");
+    profile.mock.mockImplementation(async () => unauthorized());
+    await act(async () => { await view.state.recheckPlan(); });
+    assert.equal(view.state.status, "signedOut");
+    assert.equal(view.state.expired, true);
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("ni lo que quedó en camino ni el borrado del token al salir avisan", async () => {
+  let notified = 0;
+  let token: string | null = "token";
+  const transport = createStudioTransport({
+    base: "https://api.test",
+    token: async () => ({ token, user: "ana" }),
+    fetch: async () => unauthorized(),
+  });
+  transport.setHandlers({
+    onUnauthorized: () => { notified += 1; },
+    onBlocked: () => {},
+    onPlanRequired: () => {},
+    onMfaRequired: () => {},
+  });
+  await assert.rejects(transport.request("/devices", { method: "DELETE" }), { code: "unauthorized" });
+  const late = transport.request("/me");
+  transport.endSession();
+  token = null;
+  await assert.rejects(late, { code: "unauthorized" });
+  assert.equal(notified, 0);
+  await assert.rejects(transport.request("/me"), { code: "unauthorized" });
+  assert.equal(notified, 1);
 });
