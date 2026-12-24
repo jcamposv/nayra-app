@@ -150,16 +150,33 @@ it("formats like the web: Latin American Spanish, with en and pt-BR unchanged", 
   const plain = (text: string) => text.replace(/\s/g, " ");
   // [moneda, unidades menores, es, en, pt-BR]
   for (const [currency, amount, es, en, pt] of [
-    ["USD", 20000, "USD 200.00", "$200.00", "US$ 200,00"],
-    ["CRC", 123456750, "CRC 1,234,567.50", "CRC 1,234,567.50", "CRC 1.234.567,50"],
-    ["CLP", 15000, "CLP 15,000", "CLP 15,000", "CLP 15.000"],
-    ["PYG", 150000, "PYG 150,000", "PYG 150,000", "PYG 150.000"],
-    ["BRL", 123450, "BRL 1,234.50", "R$1,234.50", "R$ 1.234,50"],
+    ["USD", 20000, "USD\u00a0200.00", "$200.00", "US$ 200,00"],
+    ["CRC", 123456750, "CRC\u00a01,234,567.50", "CRC 1,234,567.50", "CRC 1.234.567,50"],
+    ["CLP", 15000, "CLP\u00a015,000", "CLP 15,000", "CLP 15.000"],
+    ["PYG", 150000, "PYG\u00a0150,000", "PYG 150,000", "PYG 150.000"],
+    ["BRL", 123450, "BRL\u00a01,234.50", "R$1,234.50", "R$ 1.234,50"],
   ] as const) {
-    for (const [locale, expected] of [["es", es], ["en", en], ["pt-BR", pt]]) {
-      assert.equal(plain(formatMoney(amount, currency, locale)), expected, `${locale} ${currency}`);
-    }
+    assert.equal(formatMoney(amount, currency, "es"), es, currency);
+    assert.equal(plain(formatMoney(amount, currency, "en")), en, `en ${currency}`);
+    assert.equal(plain(formatMoney(amount, currency, "pt-BR")), pt, `pt-BR ${currency}`);
   }
   // España conserva su formato, como en la web.
   assert.equal(plain(formatMoney(20000, "USD", "es-ES")), "200,00 US$");
+});
+
+it("writes Spanish amounts like the web for every studio currency, without the device Intl", (context) => {
+  // SUPPORTED_CURRENCIES de nayra/src/lib/money.ts.
+  const currencies = ["USD", "MXN", "BRL", "COP", "ARS", "CLP", "PEN", "GTQ", "CRC", "DOP", "UYU", "PYG", "BOB", "EUR"];
+  const amounts = [0, 5, -5, 999, 1000, -150050, 123456750, MAX_APPOINTMENT_AMOUNT, -MAX_APPOINTMENT_AMOUNT];
+  const cases = currencies.flatMap((currency) => amounts.map((amount) => {
+    const digits = minorUnits(currency);
+    const web = new Intl.NumberFormat("es-419", {
+      style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
+    }).format(amount / 10 ** digits);
+    return { currency, amount, web };
+  }));
+  context.mock.method(Intl, "NumberFormat", () => { throw new TypeError(); });
+  for (const { currency, amount, web } of cases) {
+    assert.equal(formatMoney(amount, currency, "es"), web, `${currency} ${amount}`);
+  }
 });

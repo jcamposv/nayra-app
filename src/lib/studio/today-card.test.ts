@@ -60,25 +60,29 @@ test("shows the studio-local expiry date, uses native routes and opens the origi
 
 test("shows only the studio-local expiry day in every app language", async () => {
   const original = deviceI18n.language;
-  // 01:31 UTC del 28 todavía es el 27 en el estudio.
-  const state: import("./today.ts").TodayState = {
-    kind: "ready",
-    data: { actions: [{ ...item, kind: "expiring", expiresAt: "2026-12-28T01:31:00.000Z" }], incomplete: false },
-  };
   try {
-    for (const [language, date] of [
-      ["es", "27 dic 2026"], ["es-ES", "27 dic 2026"], ["en", "Dec 27, 2026"], ["pt-BR", "27 de dez. de 2026"],
+    for (const [language, timeZone, expiresAt, date] of [
+      // 01:31 UTC del 28 todavía es el 27 en Costa Rica.
+      ["es", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 dic 2026"],
+      ["es-ES", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 dic 2026"],
+      ["en", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "Dec 27, 2026"],
+      ["pt-BR", "America/Costa_Rica", "2026-12-28T01:31:00.000Z", "27 de dez. de 2026"],
+      // 18:45 UTC del 27 ya es el 28 en Katmandú (+5:45).
+      ["es", "Asia/Kathmandu", "2026-12-27T18:45:00.000Z", "28 dic 2026"],
     ]) {
       deviceI18n.language = language;
+      const state: import("./today.ts").TodayState = {
+        kind: "ready", data: { actions: [{ ...item, kind: "expiring", expiresAt }], incomplete: false },
+      };
       let root!: ReactTestRenderer;
       await act(async () => {
         root = create(createElement(TodayCard, {
-          state, loading: false, timeZone: "America/Costa_Rica", onRetry: () => {},
+          state, loading: false, timeZone, onRetry: () => {},
         }));
       });
       const output = JSON.stringify(root.toJSON());
       await act(async () => root.unmount());
-      assert.ok(output.includes(`studio.today.expiring ${date}"`), `${language}: ${output}`);
+      assert.ok(output.includes(`studio.today.expiring ${date}"`), `${language} ${timeZone}: ${output}`);
     }
   } finally {
     deviceI18n.language = original;
