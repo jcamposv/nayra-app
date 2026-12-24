@@ -15,11 +15,13 @@ export function formatMoney(amount: number, currency: unknown, locale: string): 
   const code = currencyCode(currency) ?? "USD";
   const digits = minorUnits(code);
   const major = amount / 10 ** digits;
-  const key = `${locale}|${code}`;
+  // Igual que la web: `es` a secas es el de España y en LATAM va `es-419`.
+  const intlLocale = locale === "es" ? "es-419" : locale;
+  const key = `${intlLocale}|${code}`;
   try {
     let formatter = formatters.get(key);
     if (!formatter) {
-      formatter = new Intl.NumberFormat(locale, {
+      formatter = new Intl.NumberFormat(intlLocale, {
         style: "currency", currency: code,
         minimumFractionDigits: digits, maximumFractionDigits: digits,
       });

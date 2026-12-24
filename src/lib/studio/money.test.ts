@@ -145,3 +145,21 @@ it("ignores a device decimal separator that the appointment field cannot parse",
     assert.deepEqual(parseAmountToCents(seeded, "USD"), { ok: true, cents: 150050 });
   }
 });
+
+it("formats like the web: Latin American Spanish, with en and pt-BR unchanged", () => {
+  const plain = (text: string) => text.replace(/\s/g, " ");
+  // [moneda, unidades menores, es, en, pt-BR]
+  for (const [currency, amount, es, en, pt] of [
+    ["USD", 20000, "USD 200.00", "$200.00", "US$ 200,00"],
+    ["CRC", 123456750, "CRC 1,234,567.50", "CRC 1,234,567.50", "CRC 1.234.567,50"],
+    ["CLP", 15000, "CLP 15,000", "CLP 15,000", "CLP 15.000"],
+    ["PYG", 150000, "PYG 150,000", "PYG 150,000", "PYG 150.000"],
+    ["BRL", 123450, "BRL 1,234.50", "R$1,234.50", "R$ 1.234,50"],
+  ] as const) {
+    for (const [locale, expected] of [["es", es], ["en", en], ["pt-BR", pt]]) {
+      assert.equal(plain(formatMoney(amount, currency, locale)), expected, `${locale} ${currency}`);
+    }
+  }
+  // España conserva su formato, como en la web.
+  assert.equal(plain(formatMoney(20000, "USD", "es-ES")), "200,00 US$");
+});

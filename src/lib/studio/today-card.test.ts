@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { Linking, router } from "../../../scripts/test/today-runtime.ts";
+import deviceI18n, { Linking, router } from "../../../scripts/test/today-runtime.ts";
 import type { TodayAction } from "./today.ts";
 
 const { TodayCard } = await import("../../components/studio/today-card.tsx");
@@ -14,7 +14,7 @@ const item = {
   whatsappUrl: null,
 };
 
-test("shows the exact studio-local cutoff, uses native routes and opens the original draft", async (context) => {
+test("shows the studio-local expiry date, uses native routes and opens the original draft", async (context) => {
   const actions: TodayAction[] = [
     { ...item, kind: "expiring", expiresAt: expiration },
     { ...item, kind: "balance", startsAt: expiration, dueCents: 15000, currency: "COP" },
@@ -35,7 +35,7 @@ test("shows the exact studio-local cutoff, uses native routes and opens the orig
   });
   try {
     const date = new Intl.DateTimeFormat("en-US", {
-      day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica",
+      day: "numeric", month: "short", year: "numeric", timeZone: "America/Costa_Rica",
     }).format(new Date(expiration));
     const output = JSON.stringify(root.toJSON());
     assert.ok(output.includes(`studio.today.expiring ${date}`));
@@ -55,6 +55,33 @@ test("shows the exact studio-local cutoff, uses native routes and opens the orig
     assert.equal(linked.mock.calls[0].arguments[0], actions[3].whatsappUrl);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test("shows only the studio-local expiry day in every app language", async () => {
+  const original = deviceI18n.language;
+  // 01:31 UTC del 28 todavía es el 27 en el estudio.
+  const state: import("./today.ts").TodayState = {
+    kind: "ready",
+    data: { actions: [{ ...item, kind: "expiring", expiresAt: "2026-12-28T01:31:00.000Z" }], incomplete: false },
+  };
+  try {
+    for (const [language, date] of [
+      ["es", "27 dic 2026"], ["es-ES", "27 dic 2026"], ["en", "Dec 27, 2026"], ["pt-BR", "27 de dez. de 2026"],
+    ]) {
+      deviceI18n.language = language;
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(createElement(TodayCard, {
+          state, loading: false, timeZone: "America/Costa_Rica", onRetry: () => {},
+        }));
+      });
+      const output = JSON.stringify(root.toJSON());
+      await act(async () => root.unmount());
+      assert.ok(output.includes(`studio.today.expiring ${date}"`), `${language}: ${output}`);
+    }
+  } finally {
+    deviceI18n.language = original;
   }
 });
 
