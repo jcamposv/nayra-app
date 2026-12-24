@@ -451,3 +451,128 @@ test("ni lo que quedó en camino ni el borrado del token al salir avisan", async
   await assert.rejects(transport.request("/me"), { code: "unauthorized" });
   assert.equal(notified, 1);
 });
+
+/** `signInWithPassword` de mentira: deja guardada la sesión de `id`. */
+function signInAs(context: TestContext, studio: ReturnType<typeof loadedStudio>, id: string) {
+  context.mock.method(studio.client.auth, "signInWithPassword", async () => {
+    studio.storage.set(studio.storageKey, JSON.stringify({
+      access_token: `${id}-new-access-token`,
+      refresh_token: `${id}-new-refresh-token`,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id },
+    }));
+    return { data: { user: { id } }, error: null };
+  });
+}
+
+// `DELETE /devices` no tiene tope, y auth-js borra la sesión local antes de
+// llamar a `/logout`: las dos esperas dejan la salida a medias.
+for (const held of ["el borrado del token", "el cierre en Supabase"] as const) {
+  for (const answered of ["después de salir", "durante la salida"] as const) {
+    test(`un \`/me\` pedido mientras espera ${held}, con 401 ${answered}, no avisa`, async (context) => {
+      const { client, profile } = loadedStudio(context);
+      profile.mock.mockImplementation(async () => lockedProfile());
+      const view = await mountStudio();
+      try {
+        await act(async () => { await client.auth.getSession(); });
+        const gate = Promise.withResolvers<void>();
+        if (held === "el borrado del token") {
+          context.mock.method(device, "unregister", () => gate.promise);
+        } else {
+          const signOut = client.auth.signOut.bind(client.auth);
+          context.mock.method(client.auth, "signOut", async (options: { scope: "local" }) => {
+            const result = await signOut(options);
+            await gate.promise;
+            return result;
+          });
+        }
+        const answer = Promise.withResolvers<Response>();
+        profile.mock.mockImplementation(() => answer.promise);
+        let leaving!: Promise<void>;
+        let checked!: Promise<boolean>;
+        await act(async () => { leaving = view.state.signOut(); });
+        await act(async () => { checked = view.state.recheckPlan(); });
+        const finish = () => act(async () => { gate.resolve(); await leaving; });
+        const respond = () => act(async () => { answer.resolve(unauthorized()); await checked; });
+        if (answered === "después de salir") {
+          await finish();
+          await respond();
+        } else {
+          await respond();
+          await finish();
+        }
+        assert.equal(view.state.status, "signedOut");
+        assert.equal(view.state.expired, false);
+      } finally {
+        await view.close();
+        await client.auth.stopAutoRefresh();
+      }
+    });
+  }
+}
+
+test("el 401 viejo no afecta a la misma cuenta que volvió a entrar", async (context) => {
+  const studio = await lateCheck(context);
+  const { client, view, respond, profile } = studio;
+  signInAs(context, studio, "photographer");
+  try {
+    await act(async () => { await view.state.signOut(); });
+    profile.mock.mockImplementation(async () =>
+      Response.json({ modules: { app: true }, user: { id: "photographer" } }));
+    await act(async () => { await view.state.signIn("photographer@example.test", "secret"); });
+    // El reintento del `/me` viejo, ya con el token nuevo, también da 401.
+    profile.mock.mockImplementation(async () => unauthorized());
+    await respond(unauthorized());
+    assert.equal(view.state.status, "ready");
+    assert.equal(view.state.expired, false);
+    assert.equal((await client.auth.getSession()).data.session?.user.id, "photographer");
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("volver desde el segundo paso calla el 401 de lo que quedó en camino", async (context) => {
+  const studio = loadedStudio(context);
+  const { client, profile } = studio;
+  const view = await mountStudio();
+  signInAs(context, studio, "photographer");
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    profile.mock.mockImplementation(async () =>
+      Response.json({ error: "mfa_required" }, { status: 403 }));
+    await act(async () => { await view.state.signIn("photographer@example.test", "secret"); });
+    assert.equal(view.state.status, "mfa");
+    const answer = Promise.withResolvers<Response>();
+    profile.mock.mockImplementationOnce(() => answer.promise);
+    let checked!: Promise<boolean>;
+    await act(async () => { checked = view.state.recheckPlan(); });
+    await act(async () => { await view.state.cancelMfa(); });
+    await act(async () => { answer.resolve(unauthorized()); await checked; });
+    assert.equal(view.state.status, "signedOut");
+    assert.equal(view.state.expired, false);
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});
+
+test("después de salir y volver a entrar, una sesión que vence sí se avisa", async (context) => {
+  const studio = loadedStudio(context);
+  const { client, profile } = studio;
+  const view = await mountStudio();
+  signInAs(context, studio, "photographer");
+  try {
+    await act(async () => { await client.auth.getSession(); });
+    await act(async () => { await view.state.signOut(); });
+    await act(async () => { await view.state.signIn("photographer@example.test", "secret"); });
+    assert.equal(view.state.status, "ready");
+    profile.mock.mockImplementation(async () => unauthorized());
+    await act(async () => { await view.state.recheckPlan(); });
+    assert.equal(view.state.status, "signedOut");
+    assert.equal(view.state.expired, true);
+  } finally {
+    await view.close();
+    await client.auth.stopAutoRefresh();
+  }
+});

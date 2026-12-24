@@ -113,6 +113,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // Sólo la misma sesión puede consumirla al terminar esa carga.
   const pendingConnection = useRef<number | null>(null);
   const retryProfile = useRef<(() => void) | null>(null);
+  /** Cerrando sesión a propósito: lo que venza entretanto no se avisa. */
+  const signingOut = useRef(false);
 
   /** `true` si el servidor confirma que el plan no incluye la app. */
   const fetchMe = useCallback(async (epoch: number): Promise<boolean> => {
@@ -182,6 +184,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // El token ya no se puede refrescar: sesión local fuera y al login.
   const expire = useCallback(() => {
+    if (signingOut.current) return;
     mfaFlow.reset();
     setRecovery(null);
     setExpired(true);
@@ -294,13 +297,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     endStudioSession();
-    mfaFlow.reset();
-    setRecovery(null);
-    // Primero el token de push: después ya no hay sesión para borrarlo.
-    await unregisterPushDevice();
-    // `local`: cierra solo este teléfono, no la sesión de la web.
-    const { error } = await getSupabase().auth.signOut({ scope: "local" });
-    if (error) console.warn("No se pudo cerrar la sesión en el servidor", error);
+    signingOut.current = true;
+    try {
+      mfaFlow.reset();
+      setRecovery(null);
+      // Primero el token de push: después ya no hay sesión para borrarlo.
+      await unregisterPushDevice();
+      // `local`: cierra solo este teléfono, no la sesión de la web.
+      const { error } = await getSupabase().auth.signOut({ scope: "local" });
+      if (error) console.warn("No se pudo cerrar la sesión en el servidor", error);
+    } finally {
+      // Otra vez: lo pedido durante las esperas de arriba tampoco debe avisar.
+      endStudioSession();
+      signingOut.current = false;
+    }
     setMe(null);
     setBlocked(null);
     setStatus("signedOut");
