@@ -181,6 +181,28 @@
     "studioHint": "Sign in with your Nayra account to see your galleries, codes and calendar."
   },
   "studio": {
+    "today": {
+      "outdated": "We couldn’t update today’s tasks.",
+      "appointmentTitle": "Appointment",
+      "appointmentMoved": "It may have been moved or deleted.",
+      "openAgenda": "Go to Calendar",
+      "loading": "Loading today’s tasks",
+      "title": "What to do today",
+      "expiring": "Gallery expires {{date}}",
+      "missingFinals": "Edited photos to upload",
+      "balance": "Outstanding balance of {{amount}}",
+      "conversation": "Review conversation · Last message on {{date}}",
+      "unopened": "Unopened gallery",
+      "openGallery": "Open gallery",
+      "partial": "Some tasks couldn’t load. Try again.",
+      "failed": "We couldn’t load today’s tasks.",
+      "whatsappError": "We couldn’t open the WhatsApp link.",
+      "openAppointment": "View appointment",
+      "appointmentUnavailable": "We couldn’t find the appointment.",
+      "whatsapp": "Message on WhatsApp",
+      "whatsappHint": "Opens a draft for you to review and send.",
+      "conversationUnavailable": "Review it in Nayra on your computer."
+    },
     "common": {
       "back": "Back",
       "cancel": "Cancel",

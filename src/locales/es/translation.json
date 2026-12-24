@@ -190,6 +190,28 @@
     "studioHint": "Entra con tu cuenta de Nayra para ver tus galerías, códigos y agenda."
   },
   "studio": {
+    "today": {
+      "outdated": "No pudimos actualizar las tareas de hoy.",
+      "appointmentTitle": "Cita",
+      "appointmentMoved": "Puede que se haya movido o eliminado.",
+      "openAgenda": "Ir a la agenda",
+      "loading": "Cargando tareas de hoy",
+      "title": "Qué hacer hoy",
+      "expiring": "La galería vence el {{date}}",
+      "missingFinals": "Fotos editadas por subir",
+      "balance": "Saldo pendiente de {{amount}}",
+      "conversation": "Revisar conversación · Último mensaje el {{date}}",
+      "unopened": "Galería sin abrir",
+      "openGallery": "Abrir galería",
+      "partial": "No se pudieron cargar algunas tareas. Reintenta.",
+      "failed": "No pudimos cargar las tareas de hoy.",
+      "whatsappError": "No pudimos abrir el enlace de WhatsApp.",
+      "openAppointment": "Ver cita",
+      "appointmentUnavailable": "No encontramos la cita.",
+      "whatsapp": "Escribir por WhatsApp",
+      "whatsappHint": "Abre un borrador para que lo revises y lo envíes.",
+      "conversationUnavailable": "Revísala en Nayra desde tu computadora."
+    },
     "common": {
       "back": "Volver",
       "cancel": "Cancelar",

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, RefreshControl, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { useTranslation } from "react-i18next";
 
 import { listGalleries, type StudioGallery } from "@/api/studio";
 import { Button } from "@/components/button";
+import { TodayListHeader } from "@/components/studio/today-list-header";
 import { GalleryRow } from "@/components/studio/gallery-row";
 import { LoadingState, MessageState, Notice, ScreenHeader } from "@/components/studio/ui";
 import {
@@ -17,6 +18,7 @@ import {
 import { isListStale, mergeCoverUrls } from "@/lib/cover";
 import { useStudio } from "@/lib/studio/studio-context";
 import { useErrorText, useRetryOnRecovery } from "@/lib/studio/use-resource";
+import { useToday } from "@/lib/studio/use-today";
 import { colors, fonts, fontSize, spacing } from "@/lib/theme";
 
 const PAGE = 50;
@@ -115,6 +117,7 @@ export default function StudioGalleriesScreen() {
   const { t } = useTranslation();
   const { me } = useStudio();
   const errorText = useErrorText();
+  const today = useToday();
   const [items, setItems] = useState<StudioGallery[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -240,51 +243,61 @@ export default function StudioGalleriesScreen() {
 
   const open = useCallback((id: string) => router.push(`/studio/gallery/${id}`), []);
 
-  const header = (
+  const [atTop, setAtTop] = useState(true);
+  const previousAtTop = useRef(true);
+  const updateScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = event.nativeEvent.contentOffset.y <= 4;
+    if (next === previousAtTop.current) return;
+    previousAtTop.current = next;
+    setAtTop(next);
+  }, []);
+  const header = useMemo(() => (
     <View>
       <ScreenHeader title={t("studio.galleries.title")} subtitle={me?.studio.name} />
+      {me ? (
+        <TodayListHeader
+          key={today.key}
+          active={today.active}
+          day={today.day}
+          atTop={atTop}
+          state={today.state}
+          timeZone={me.studio.timezone}
+          loading={today.loading}
+          onRetry={today.refresh}
+        />
+      ) : null}
       <PushInvite />
       <View style={styles.rule} />
     </View>
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <LoadingState />
-      </View>
-    );
-  }
-
-  if (error && items.length === 0) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <MessageState
-          title={t("studio.errors.loadTitle")}
-          body={errorText(error)}
-          actionLabel={t("studio.common.retry")}
-          onAction={() => void loadFirst("load")}
-        />
-      </View>
-    );
-  }
+  ), [atTop, me, t, today.active, today.day, today.key, today.state, today.loading, today.refresh]);
 
   return (
     <View style={styles.root}>
       <FlashList
         data={items}
+        onScroll={updateScroll}
+        scrollEventThrottle={16}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <GalleryRow gallery={item} onOpen={open} />}
         ListHeaderComponent={
           <View>
             {header}
-            {error ? <Notice tone="error" text={errorText(error)} /> : null}
+            {error && items.length > 0 ? <Notice tone="error" text={errorText(error)} /> : null}
           </View>
         }
         ListEmptyComponent={
-          <MessageState title={t("studio.galleries.emptyTitle")} body={t("studio.galleries.empty")} />
+          loading ? (
+            <LoadingState />
+          ) : error ? (
+            <MessageState
+              title={t("studio.errors.loadTitle")}
+              body={errorText(error)}
+              actionLabel={t("studio.common.retry")}
+              onAction={() => void loadFirst("load")}
+            />
+          ) : (
+            <MessageState title={t("studio.galleries.emptyTitle")} body={t("studio.galleries.empty")} />
+          )
         }
         ListFooterComponent={
           loadingMore ? (
@@ -306,7 +319,10 @@ export default function StudioGalleriesScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadFirst("refresh")}
+            onRefresh={() => {
+              void loadFirst("refresh");
+              void today.refresh();
+            }}
             tintColor={colors.foreground}
           />
         }

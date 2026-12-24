@@ -69,6 +69,13 @@
     "add": "Introducir otro código"
   },
   "studio": {
+    "today": {
+      "outdated": "No hemos podido actualizar las tareas de hoy.",
+      "whatsappError": "No se ha podido abrir el enlace de WhatsApp.",
+      "partial": "No se han podido cargar algunas tareas. Vuelve a intentarlo.",
+      "failed": "No hemos podido cargar las tareas de hoy.",
+      "conversationUnavailable": "Revísala en Nayra desde tu ordenador."
+    },
     "common": {
       "done": "Hecho"
     },

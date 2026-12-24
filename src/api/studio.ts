@@ -6,6 +6,7 @@ import {
   type TokenResult,
 } from "@/api/studio-transport";
 import { authReadFailure } from "@/lib/studio/errors";
+import { loadToday } from "@/lib/studio/today";
 import { getSupabase, isStudioConfigured } from "@/lib/studio/supabase";
 
 /**
@@ -214,6 +215,8 @@ export type PreferencesPatch = Partial<Omit<NotificationPreferences, "quietHours
 // ─── Rutas ─────────────────────────────────────────────────────────────────
 
 export const getMe = () => studioRequest<Me>("/me");
+
+export const getToday = () => loadToday(() => studioRequest("/today"));
 
 export const listGalleries = (cursor: string | null, limit = 50) =>
   studioRequest<{ galleries: StudioGallery[]; nextCursor: string | null }>("/galleries", {

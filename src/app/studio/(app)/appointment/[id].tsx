@@ -8,6 +8,9 @@ import { X } from "lucide-react-native";
 import {
   cancelAppointment,
   createAppointment,
+  listAppointments,
+  type Appointment,
+  type AppointmentType,
   patchAppointment,
   StudioApiError,
   updateAppointment,
@@ -55,7 +58,7 @@ import {
   type DateKey,
 } from "@/lib/studio/tz";
 import { confirmAction, informThen } from "@/lib/studio/confirm";
-import { useErrorText } from "@/lib/studio/use-resource";
+import { useErrorText, useResource } from "@/lib/studio/use-resource";
 import { useLayout } from "@/lib/layout";
 import { colors, fonts, fontSize, NEUTRAL_TYPE_COLOR, spacing } from "@/lib/theme";
 
@@ -67,13 +70,67 @@ type Picker = "date" | "start" | "end" | null;
  * cambios parciales y PUT con los servidores anteriores.
  */
 export default function StudioAppointmentScreen() {
-  const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
+  const { id, date, startsAt } = useLocalSearchParams<{ id: string; date?: string; startsAt?: string }>();
   const { me } = useStudio();
   if (!me) return <LoadingState />;
-  return <AppointmentForm key={`${me.user.id}:${me.studio.id}:${id}`} id={id} date={date} me={me} />;
+  const key = `${me.user.id}:${me.studio.id}:${id}`;
+  if (id !== "new" && startsAt) return <AppointmentFromToday key={key} id={id} startsAt={startsAt} me={me} />;
+  return (
+    <AppointmentForm key={key} id={id} date={date} existing={id === "new" ? null : recallAppointment(id)} me={me} />
+  );
 }
 
-function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }) {
+function AppointmentFromToday({ id, startsAt, me }: { id: string; startsAt: string; me: Me }) {
+  const { t } = useTranslation();
+  const errorText = useErrorText();
+  const { data, loading, error, reload } = useResource(async () => {
+    const start = Date.parse(startsAt);
+    if (!Number.isFinite(start)) return null;
+    // La API no tiene GET /appointments/:id. Buscar alrededor del inicio
+    // con el mismo endpoint de Agenda y comprobar el ID exacto.
+    const result = await listAppointments(new Date(start - 60_000).toISOString(), new Date(start + 60_000).toISOString());
+    const appointment = result.appointments.find((item) => item.id === id);
+    return appointment ? { appointment, types: result.types } : null;
+  }, `${me.user.id}:${me.studio.id}:${id}:${startsAt}`);
+
+  const start = new Date(startsAt);
+  const agendaDate = Number.isFinite(start.getTime())
+    ? dateKeyInZone(start, me.studio.timezone)
+    : undefined;
+
+  if (data) return <AppointmentForm id={id} existing={data.appointment} availableTypes={data.types} me={me} />;
+  return (
+    <View style={styles.root}>
+      <ScreenHeader title={t("studio.today.appointmentTitle")} back />
+      {loading ? <LoadingState /> : error ? (
+        <MessageState
+          title={t("studio.errors.loadTitle")}
+          body={errorText(error)}
+          actionLabel={t("studio.common.retry")}
+          onAction={reload}
+        />
+      ) : (
+        <MessageState
+          title={t("studio.today.appointmentUnavailable")}
+          body={t("studio.today.appointmentMoved")}
+          actionLabel={t("studio.today.openAgenda")}
+          onAction={() => router.dismissTo({
+            pathname: "/studio/agenda",
+            params: { date: agendaDate, view: "day" },
+          })}
+        />
+      )}
+    </View>
+  );
+}
+
+function AppointmentForm({ id, date, existing, availableTypes, me }: {
+  id: string;
+  date?: string;
+  existing: Appointment | null;
+  availableTypes?: AppointmentType[];
+  me: Me;
+}) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const { contentWidth } = useLayout();
@@ -83,10 +140,9 @@ function AppointmentForm({ id, date, me }: { id: string; date?: string; me: Me }
   const [keyboardSeparator] = useState(() => getLocales()[0]?.decimalSeparator);
   const finance = me.modules.finance;
   const isNew = id === "new";
-  const existing = useMemo(() => (isNew ? null : recallAppointment(id)), [id, isNew]);
   const mode = isNew ? "create" : existing && supportsPartialEdit(existing) ? "patch" : "replace";
   const moneyAvailable = currency !== null && currentCurrency !== null;
-  const types = useMemo(() => recallTypes(), []);
+  const types = useMemo(() => availableTypes ?? recallTypes(), [availableTypes]);
   const today = dateKeyInZone(new Date(), timeZone);
 
   const initialDay: DateKey = existing

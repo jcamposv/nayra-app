@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { changes, emptyCache, setCurrency, setPriceFixture } from "../../../scripts/test/appointment-runtime.ts";
+import { agendaDestinations, changes, emptyCache, setCurrency, setPriceFixture, setTodayRoute } from "../../../scripts/test/appointment-runtime.ts";
 
 const { default: Screen } = await import("../../app/studio/(app)/appointment/[id].tsx");
 
@@ -38,6 +38,27 @@ test("a cache miss for an existing appointment renders no editable fields or sav
     await act(async () => root.unmount());
   }
 });
+
+for (const [startsAt, zone, expected] of [
+  ["2026-12-24T05:30:00Z", "America/Mexico_City", "2026-12-23"],
+  ["2026-12-31T11:30:00Z", "Pacific/Kiritimati", "2027-01-01"],
+  ["invalid", "America/Mexico_City", undefined],
+] as const) {
+  test(`Agenda fallback uses the studio day for ${startsAt}`, async () => {
+    setTodayRoute(startsAt, zone);
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(Screen)); });
+    try {
+      const fallback = root.root.findAll((node) => node.props.actionLabel === "studio.today.openAgenda")[0];
+      fallback.props.onAction();
+      assert.deepEqual(agendaDestinations.at(-1), {
+        pathname: "/studio/agenda", params: { date: expected, view: "day" },
+      });
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
 
 for (const [languageTag, separator] of [
   ["es-CL", ","], ["es-ES", ","], ["pt-BR", ","], ["es-MX", "."], ["en-US", "."],
