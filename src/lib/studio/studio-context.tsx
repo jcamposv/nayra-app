@@ -113,8 +113,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // Sólo la misma sesión puede consumirla al terminar esa carga.
   const pendingConnection = useRef<number | null>(null);
   const retryProfile = useRef<(() => void) | null>(null);
-  /** Cerrando sesión a propósito: lo que venza entretanto no se avisa. */
-  const signingOut = useRef(false);
+  /**
+   * El cierre en curso, o `null`: lo que venza entretanto no se avisa. Cada
+   * cierre tiene el suyo, y el que ya no es el vigente (entró alguien, o hay
+   * otro cierre) no toca nada más.
+   */
+  const signingOut = useRef<object | null>(null);
 
   /** `true` si el servidor confirma que el plan no incluye la app. */
   const fetchMe = useCallback(async (epoch: number): Promise<boolean> => {
@@ -281,6 +285,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       await withinTimeout(mfaFlow.idle(), LEAVE_WAIT_MS, undefined);
       const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
+      // Un cierre que siga esperando ya no habla de esta sesión.
+      signingOut.current = null;
       mfaFlow.begin(data.user?.factors);
       setRecovery(null);
       setExpired(false);
@@ -297,20 +303,28 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     endStudioSession();
-    signingOut.current = true;
+    const closing = {};
+    signingOut.current = closing;
+    let current = false;
     try {
       mfaFlow.reset();
       setRecovery(null);
       // Primero el token de push: después ya no hay sesión para borrarlo.
       await unregisterPushDevice();
+      // Si ya entró alguien, cerrar ahora se llevaría su sesión.
+      if (signingOut.current !== closing) return;
       // `local`: cierra solo este teléfono, no la sesión de la web.
       const { error } = await getSupabase().auth.signOut({ scope: "local" });
       if (error) console.warn("No se pudo cerrar la sesión en el servidor", error);
     } finally {
-      // Otra vez: lo pedido durante las esperas de arriba tampoco debe avisar.
-      endStudioSession();
-      signingOut.current = false;
+      current = signingOut.current === closing;
+      if (current) {
+        // Otra vez: lo pedido durante las esperas tampoco debe avisar.
+        endStudioSession();
+        signingOut.current = null;
+      }
     }
+    if (!current) return;
     setMe(null);
     setBlocked(null);
     setStatus("signedOut");

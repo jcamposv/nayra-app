@@ -19,6 +19,7 @@ export const device = {
   accept: (): void => { throw new Error("No hay alerta"); },
   enabled: true,
   unregister: async () => {},
+  setMode: async (_mode: string) => {},
   appState(state: string) {
     AppState.currentState = state;
     listeners.forEach((listener) => listener(state));
@@ -53,7 +54,7 @@ export const isStudioConfigured = true;
 export const getSupabase = () => device.client;
 export const syncPushDevice = async () => {};
 export const unregisterPushDevice = () => device.unregister();
-export const setMode = async () => {};
+export const setMode = (mode: string) => device.setMode(mode);
 export default { t: (key: string) => key };
 export const getNetworkStateAsync = async () => ({});
 export function addNetworkStateListener(listener: typeof device.network) {
