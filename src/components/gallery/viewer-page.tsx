@@ -57,7 +57,12 @@ export const ViewerPage = memo(function ViewerPage({
   );
   const retry = useCallback(() => onRetry(id), [onRetry, id]);
   const url = preview?.status === "ready" ? preview.url : null;
-  const error = useCallback(() => onImageError(id), [onImageError, id]);
+  // Sin URL no hay vista previa que haya fallado: en Android la imagen sin
+  // fuente también avisa de error, y no debe gastar la renovación ni mostrar
+  // la tarjeta con la petición aún en camino.
+  const error = useCallback(() => {
+    if (url) onImageError(id);
+  }, [onImageError, id, url]);
   // Solo cuenta la vista previa: mientras no hay URL lo que carga es la miniatura.
   const load = useCallback(() => {
     if (url) onImageLoad(id);
