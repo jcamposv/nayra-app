@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { useGallery } from "@/lib/gallery-context";
@@ -55,6 +55,17 @@ export function useFavoriteToggle() {
 
   const onToggle = useCallback(
     async (id: string, selected: boolean) => {
+      // Un toque nuevo deja atrás el fallo anterior de esa foto: «Reintentar»
+      // no debe mandar después un valor que el cliente ya cambió.
+      if (failedRef.current.has(id)) {
+        const rest = new Map(failedRef.current);
+        rest.delete(id);
+        if (rest.size === 0) clear();
+        else {
+          failedRef.current = rest;
+          setFailed(rest);
+        }
+      }
       const result = await toggle(id, selected);
       // La pantalla se cerró mientras se guardaba: no hay a quién avisar.
       if (!mounted.current || result === "ok") return;
@@ -73,8 +84,9 @@ export function useFavoriteToggle() {
             : t("gallery.alreadySubmitted");
         setNotice(text);
       }
-      // `role="alert"` no se lee solo en iOS: se anuncia a mano.
-      AccessibilityInfo.announceForAccessibility(text);
+      // `role="alert"` no se lee solo en iOS: se anuncia a mano. En Android lo
+      // lee la región viva del aviso; anunciarlo también lo repetiría.
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
       clearTimeout(timer.current);
       timer.current = setTimeout(clear, result === "error" ? RETRY_NOTICE_MS : NOTICE_MS);
     },

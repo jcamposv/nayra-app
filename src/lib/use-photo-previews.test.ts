@@ -146,3 +146,41 @@ test("recorrer muchas fotos no acumula una entrada por foto", async (context) =>
     await app.unmount();
   }
 });
+
+test("la foto en la que se para no se suelta aunque las que se pasaron respondan después", async (context) => {
+  const pending = new Map<string, PromiseWithResolvers<ReturnType<typeof preview>>>();
+  const requests = context.mock.method(thumbnails, "preview", (_token: string, id: string) => {
+    const deferred = Promise.withResolvers<ReturnType<typeof preview>>();
+    pending.set(id, deferred);
+    return deferred.promise;
+  });
+  const passed = Array.from({ length: 12 }, (_, i) => `p${i}`);
+  const app = await mountViewer(["p0"]);
+  try {
+    for (const id of passed.slice(1)) await app.show([id]);
+    await app.show(["q"]);
+    await act(async () => pending.get("q")?.resolve(preview("q")));
+    for (const id of passed) await act(async () => pending.get(id)?.resolve(preview(id)));
+
+    assert.deepEqual(app.viewer().previews.q, ready("q"));
+    assert.ok(Object.keys(app.viewer().previews).length <= 11);
+    assert.equal(requests.mock.calls.filter(({ arguments: args }) => args[1] === "q").length, 1);
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("si la imagen renovada abre bien, una caducidad posterior se vuelve a renovar sola", async (context) => {
+  const requests = context.mock.method(thumbnails, "preview", async (_token: string, id: string) => preview(id));
+  const app = await mountViewer(["a"]);
+  try {
+    await act(async () => app.viewer().fail("a"));
+    await act(async () => app.viewer().loaded("a"));
+    // Horas después la firma caduca otra vez.
+    await act(async () => app.viewer().fail("a"));
+    assert.equal(requests.mock.callCount(), 3);
+    assert.deepEqual(app.viewer().previews.a, ready("a"));
+  } finally {
+    await app.unmount();
+  }
+});

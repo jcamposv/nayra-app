@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -63,7 +64,7 @@ export default function PhotoViewerScreen() {
   const wantedKey = [photos[index - 1], photos[index], photos[index + 1]]
     .flatMap((photo) => photo?.id ?? [])
     .join(",");
-  const { previews, retry, fail } = usePhotoPreviews(
+  const { previews, retry, fail, loaded } = usePhotoPreviews(
     session?.token,
     wantedKey,
     expireSession,
@@ -131,9 +132,10 @@ export default function PhotoViewerScreen() {
         onZoomChange={onZoomChange}
         onRetry={retry}
         onImageError={fail}
+        onImageLoad={loaded}
       />
     ),
-    [previews, urls, width, stageHeight, zoomedId, onZoomChange, retry, fail, t, total],
+    [previews, urls, width, stageHeight, zoomedId, onZoomChange, retry, fail, loaded, t, total],
   );
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
@@ -146,7 +148,9 @@ export default function PhotoViewerScreen() {
   // tiene delante no cargó.
   const currentFailed = current ? previews[current.id]?.status === "error" : false;
   useEffect(() => {
-    if (currentFailed) {
+    // En Android lo lee la región viva de la tarjeta; anunciarlo también lo
+    // repetiría.
+    if (currentFailed && Platform.OS === "ios") {
       AccessibilityInfo.announceForAccessibility(t("gallery.photoFailed"));
     }
   }, [currentFailed, t]);

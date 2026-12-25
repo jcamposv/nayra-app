@@ -12,6 +12,7 @@ export const AppState = { addEventListener: () => ({ remove() {} }) };
 export const router = { replace(_href: string) {} };
 /** Lo que se le dijo al lector de pantalla. */
 export const announcements: string[] = [];
+export const Platform = { OS: "ios" };
 export const AccessibilityInfo = {
   announceForAccessibility: (text: string) => void announcements.push(text),
 };

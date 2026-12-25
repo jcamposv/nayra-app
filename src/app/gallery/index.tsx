@@ -23,7 +23,7 @@ import { SectionHeader } from "@/components/gallery/section-header";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
-import { favoritesOn } from "@/lib/cover";
+import { favoritesOn, selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import {
   groupBySection,
@@ -214,7 +214,7 @@ export default function GalleryGridScreen() {
   }, []);
 
   const submitted = manifest?.gallery.selectionSubmittedAt != null;
-  const locked = submitted || !favorites;
+  const locked = manifest ? selectionLocked(manifest.gallery) : false;
 
   const renderItem = useCallback(
     ({ item: row }: { item: Row }) => {

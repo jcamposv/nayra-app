@@ -408,6 +408,17 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           return next;
         });
 
+      // En el tope no se marca para desmarcar enseguida: se avisa sin más.
+      // También con otra petición de esa foto en camino.
+      if (
+        desired &&
+        !selectedRef.current.has(photoId) &&
+        hardLimit !== null &&
+        selectedRef.current.size >= hardLimit
+      ) {
+        return Promise.resolve("limit_reached");
+      }
+
       const flying = flights.current.get(photoId);
       if (flying) {
         flying.wanted = desired;
@@ -416,15 +427,6 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
       }
 
       let confirmed = selectedRef.current.has(photoId);
-      // En el tope no se marca para desmarcar enseguida: se avisa sin más.
-      if (
-        desired &&
-        !confirmed &&
-        hardLimit !== null &&
-        selectedRef.current.size >= hardLimit
-      ) {
-        return Promise.resolve("limit_reached");
-      }
 
       const gallery = loadedId.current;
       const epoch = selectionEpoch.current;

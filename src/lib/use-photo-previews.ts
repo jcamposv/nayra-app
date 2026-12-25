@@ -19,15 +19,25 @@ const RENEW_MARGIN_MS = 5 * 60 * 1000;
  */
 const KEEP = 11;
 
-/** Añade la entrada como la más reciente y suelta las más viejas. */
+/**
+ * Añade la entrada como la más reciente y suelta las más viejas. Las de la
+ * ventana actual (`wantedKey`) no se sueltan nunca, lleguen cuando lleguen:
+ * nadie las volvería a pedir mientras no se cambie de foto.
+ */
 function remember(
   prev: Record<string, PreviewState>,
   id: string,
   state: PreviewState,
+  wantedKey: string,
 ): Record<string, PreviewState> {
+  const wanted = new Set(wantedKey.split(","));
+  const others = Object.keys(prev).filter((key) => key !== id && !wanted.has(key));
+  const room = Math.max(0, KEEP - 1 - (wanted.size - (wanted.has(id) ? 1 : 0)));
+  const kept = new Set(others.slice(Math.max(0, others.length - room)));
   const next: Record<string, PreviewState> = {};
-  const ids = Object.keys(prev).filter((key) => key !== id);
-  for (const key of ids.slice(Math.max(0, ids.length - (KEEP - 1)))) next[key] = prev[key];
+  for (const key of Object.keys(prev)) {
+    if (key !== id && (wanted.has(key) || kept.has(key))) next[key] = prev[key];
+  }
   next[id] = state;
   return next;
 }
@@ -53,6 +63,10 @@ export function usePhotoPreviews(
   useEffect(() => {
     previewsRef.current = previews;
   }, [previews]);
+  const wantedRef = useRef(wantedKey);
+  useEffect(() => {
+    wantedRef.current = wantedKey;
+  }, [wantedKey]);
   // Ids con la petición en curso: no se piden dos veces mientras llega.
   const inFlight = useRef<Set<string>>(new Set());
   // Ids cuya imagen ya se volvió a pedir sola tras fallar al abrir.
@@ -88,7 +102,7 @@ export function usePhotoPreviews(
         )
         .then((state) => {
           inFlight.current.delete(id);
-          setPreviews((prev) => remember(prev, id, state));
+          setPreviews((prev) => remember(prev, id, state, wantedRef.current));
         });
     },
     [token, onSessionInvalid],
@@ -126,10 +140,15 @@ export function usePhotoPreviews(
         request(id);
         return;
       }
-      setPreviews((prev) => remember(prev, id, FAILED));
+      setPreviews((prev) => remember(prev, id, FAILED, wantedRef.current));
     },
     [request],
   );
 
-  return { previews, retry, fail };
+  /** La imagen abrió bien: si su firma vuelve a caducar, se renueva sola otra vez. */
+  const loaded = useCallback((id: string) => {
+    renewed.current.delete(id);
+  }, []);
+
+  return { previews, retry, fail, loaded };
 }

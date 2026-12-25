@@ -321,3 +321,30 @@ for (const outcome of ["éxito", "error"] as const) {
     }
   });
 }
+
+test("GalleryProvider: el tope también vale para una foto con otra petición en camino", async (context) => {
+  context.mock.method(galleries, "manifest", async (stored: Parameters<typeof manifestOf>[0]) =>
+    manifestOf(stored, { selectionLimit: 1 }),
+  );
+  const slow = Promise.withResolvers<{ selected: boolean; count: number }>();
+  context.mock.method(selections, "toggle", (_token: string, id: string, selected: boolean) =>
+    id === "x" ? slow.promise : Promise.resolve({ selected, count: 1 }),
+  );
+  const sizes: number[] = [];
+  const app = await mountGallery(context, (gallery) => sizes.push(gallery.selected.size));
+  try {
+    // X en camino; el cliente la quita, marca Y (llega al tope) y vuelve a X.
+    await act(async () => void app.gallery().toggle("x", true));
+    await act(async () => void app.gallery().toggle("x", false));
+    await act(async () => void app.gallery().toggle("y", true));
+    let result!: string;
+    await act(async () => {
+      result = await app.gallery().toggle("x", true);
+    });
+    assert.equal(result, "limit_reached");
+    assert.ok(Math.max(...sizes) <= 1, "el contador nunca pasa del tope");
+    await act(async () => slow.resolve({ selected: true, count: 1 }));
+  } finally {
+    await app.unmount();
+  }
+});

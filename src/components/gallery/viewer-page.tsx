@@ -29,6 +29,7 @@ type Props = {
   onZoomChange: (id: string, zoomed: boolean) => void;
   onRetry: (id: string) => void;
   onImageError: (id: string) => void;
+  onImageLoad: (id: string) => void;
 };
 
 /**
@@ -47,6 +48,7 @@ export const ViewerPage = memo(function ViewerPage({
   onZoomChange,
   onRetry,
   onImageError,
+  onImageLoad,
 }: Props) {
   const { t } = useTranslation();
   const zoom = useCallback(
@@ -54,8 +56,12 @@ export const ViewerPage = memo(function ViewerPage({
     [onZoomChange, id],
   );
   const retry = useCallback(() => onRetry(id), [onRetry, id]);
-  const error = useCallback(() => onImageError(id), [onImageError, id]);
   const url = preview?.status === "ready" ? preview.url : null;
+  const error = useCallback(() => onImageError(id), [onImageError, id]);
+  // Solo cuenta la vista previa: mientras no hay URL lo que carga es la miniatura.
+  const load = useCallback(() => {
+    if (url) onImageLoad(id);
+  }, [onImageLoad, id, url]);
 
   return (
     // Recorta: con zoom la foto no se sale sobre las vecinas.
@@ -79,6 +85,7 @@ export const ViewerPage = memo(function ViewerPage({
           contentFit="contain"
           transition={160}
           onError={error}
+          onLoad={load}
           accessible
           accessibilityRole="image"
           accessibilityLabel={label}

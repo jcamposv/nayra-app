@@ -111,3 +111,40 @@ test("el aviso de «no se pudo guardar» se cierra solo y no deja un reintento c
     await app.unmount();
   }
 });
+
+test("volver a tocar una foto que falló retira su «Reintentar»: no pisa el cambio más nuevo", async (context) => {
+  const server = fakeServer(context);
+  const app = await mountScreen(context);
+  try {
+    await act(async () => app.heart().onToggle("a", true));
+    assert.notEqual(app.heart().onRetry, null);
+
+    // Antes de que se cierre el aviso: la marca (se guarda) y luego la quita.
+    server.state.loseResponse = false;
+    await act(async () => app.heart().onToggle("a", true));
+    await act(async () => app.heart().onToggle("a", false));
+    assert.equal(app.heart().onRetry, null);
+    assert.equal(app.heart().notice, null);
+    assert.equal(server.saved.has("a"), false);
+    assert.equal(app.gallery().selected.has("a"), false);
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("con dos fallos, tocar una de las fotos deja el reintento solo para la otra", async (context) => {
+  const server = fakeServer(context);
+  const app = await mountScreen(context);
+  try {
+    await act(async () => app.heart().onToggle("a", true));
+    await act(async () => app.heart().onToggle("b", true));
+    server.state.loseResponse = false;
+    await act(async () => app.heart().onToggle("a", false));
+    assert.equal(app.heart().notice, "gallery.saveFailedPhoto 002");
+
+    await act(async () => app.heart().onRetry?.());
+    assert.deepEqual([...server.saved], ["b"]);
+  } finally {
+    await app.unmount();
+  }
+});
