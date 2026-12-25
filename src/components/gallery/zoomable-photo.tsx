@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -8,14 +8,18 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-const MAX_SCALE = 4;
-const DOUBLE_TAP_SCALE = 2.5;
+import { clampOffset, doubleTapTo, fitContain, panTo, pinchTo } from "@/lib/zoom-math";
+
 const SNAP_MS = 180;
 const DOUBLE_TAP_DELAY_MS = 300;
+/** Por debajo de esto, al soltar se considera que ya no hay zoom. */
+const ZOOMED_FROM = 1.05;
 
 type Props = {
   width: number;
   height: number;
+  /** Ancho entre alto de la foto; sin él los límites son los del escenario. */
+  ratio: number | null;
   /** Con zoom, un dedo mueve la foto; sin zoom, pasa a la siguiente. */
   zoomed: boolean;
   onZoomChange: (zoomed: boolean) => void;
@@ -26,10 +30,15 @@ type Props = {
  * Zoom con dos dedos y doble toque. Solo `transform`: se compone en la GPU.
  * El arrastre de un dedo solo se activa con zoom, así que sin zoom el gesto
  * le queda entero a la lista que pasa de foto.
+ *
+ * Los gestos se leen sobre la vista de fuera, que no se transforma: así el
+ * punto entre los dedos llega en coordenadas de pantalla. Lo que se mueve y
+ * se escala es la vista de dentro. La matemática vive en `zoom-math`.
  */
 export function ZoomablePhoto({
   width,
   height,
+  ratio,
   zoomed,
   onZoomChange,
   children,
@@ -41,6 +50,13 @@ export function ZoomablePhoto({
   const startScale = useSharedValue(1);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
+  const focalStartX = useSharedValue(0);
+  const focalStartY = useSharedValue(0);
+
+  const stage = { width, height };
+  const image = fitContain(stage, ratio);
+  const imageWidth = image.width;
+  const imageHeight = image.height;
 
   // El padre quitó el zoom (se pasó a otra foto): vuelve a cero.
   useEffect(() => {
@@ -50,28 +66,44 @@ export function ZoomablePhoto({
     y.set(withTiming(0, { duration: SNAP_MS }));
   }, [zoomed, scale, x, y]);
 
+  // Cambió el tamaño de la ventana (iPad): el desplazamiento se vuelve a
+  // acotar con los límites nuevos.
+  useEffect(() => {
+    const offset = clampOffset(
+      { x: x.get(), y: y.get() },
+      { width, height },
+      { width: imageWidth, height: imageHeight },
+      scale.get(),
+    );
+    x.set(offset.x);
+    y.set(offset.y);
+  }, [width, height, imageWidth, imageHeight, scale, x, y]);
+
   const pinch = Gesture.Pinch()
-    .onStart(() => {
+    .onStart((event) => {
       startScale.set(scale.get());
       startX.set(x.get());
       startY.set(y.get());
+      focalStartX.set(event.focalX - width / 2);
+      focalStartY.set(event.focalY - height / 2);
       // Desde ya: la lista no debe moverse mientras se hace zoom.
       scheduleOnRN(onZoomChange, true);
     })
     .onUpdate((event) => {
-      const next = Math.min(MAX_SCALE, Math.max(1, startScale.get() * event.scale));
-      // El punto entre los dedos se queda quieto bajo ellos.
-      const focalX = event.focalX - width / 2;
-      const focalY = event.focalY - height / 2;
-      const ratio = next / startScale.get();
-      const limitX = (width * (next - 1)) / 2;
-      const limitY = (height * (next - 1)) / 2;
-      scale.set(next);
-      x.set(Math.min(limitX, Math.max(-limitX, focalX - (focalX - startX.get()) * ratio)));
-      y.set(Math.min(limitY, Math.max(-limitY, focalY - (focalY - startY.get()) * ratio)));
+      const next = pinchTo(
+        { scale: startScale.get(), x: startX.get(), y: startY.get() },
+        { x: focalStartX.get(), y: focalStartY.get() },
+        { x: event.focalX - width / 2, y: event.focalY - height / 2 },
+        event.scale,
+        { width, height },
+        { width: imageWidth, height: imageHeight },
+      );
+      scale.set(next.scale);
+      x.set(next.x);
+      y.set(next.y);
     })
     .onEnd(() => {
-      if (scale.get() > 1.05) return;
+      if (scale.get() > ZOOMED_FROM) return;
       scale.set(withTiming(1, { duration: SNAP_MS }));
       x.set(withTiming(0, { duration: SNAP_MS }));
       y.set(withTiming(0, { duration: SNAP_MS }));
@@ -80,15 +112,22 @@ export function ZoomablePhoto({
 
   const pan = Gesture.Pan()
     .enabled(zoomed)
+    // Un dedo: con dos manda el pinch, que también mueve la foto. Si los dos
+    // escribieran el desplazamiento a la vez, la foto temblaría.
+    .maxPointers(1)
     .onStart(() => {
       startX.set(x.get());
       startY.set(y.get());
     })
     .onUpdate((event) => {
-      const limitX = (width * (scale.get() - 1)) / 2;
-      const limitY = (height * (scale.get() - 1)) / 2;
-      x.set(Math.min(limitX, Math.max(-limitX, startX.get() + event.translationX)));
-      y.set(Math.min(limitY, Math.max(-limitY, startY.get() + event.translationY)));
+      const next = panTo(
+        { scale: scale.get(), x: startX.get(), y: startY.get() },
+        { x: event.translationX, y: event.translationY },
+        { width, height },
+        { width: imageWidth, height: imageHeight },
+      );
+      x.set(next.x);
+      y.set(next.y);
     });
 
   const doubleTap = Gesture.Tap()
@@ -104,14 +143,14 @@ export function ZoomablePhoto({
         scheduleOnRN(onZoomChange, false);
         return;
       }
-      // Acerca hacia donde se tocó.
-      const limitX = (width * (DOUBLE_TAP_SCALE - 1)) / 2;
-      const limitY = (height * (DOUBLE_TAP_SCALE - 1)) / 2;
-      const toX = (event.x - width / 2) * (1 - DOUBLE_TAP_SCALE);
-      const toY = (event.y - height / 2) * (1 - DOUBLE_TAP_SCALE);
-      scale.set(withTiming(DOUBLE_TAP_SCALE, { duration: SNAP_MS }));
-      x.set(withTiming(Math.min(limitX, Math.max(-limitX, toX)), { duration: SNAP_MS }));
-      y.set(withTiming(Math.min(limitY, Math.max(-limitY, toY)), { duration: SNAP_MS }));
+      const next = doubleTapTo(
+        { x: event.x - width / 2, y: event.y - height / 2 },
+        { width, height },
+        { width: imageWidth, height: imageHeight },
+      );
+      scale.set(withTiming(next.scale, { duration: SNAP_MS }));
+      x.set(withTiming(next.x, { duration: SNAP_MS }));
+      y.set(withTiming(next.y, { duration: SNAP_MS }));
       scheduleOnRN(onZoomChange, true);
     });
 
@@ -125,7 +164,9 @@ export function ZoomablePhoto({
 
   return (
     <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
-      <Animated.View style={[styles.fill, animated]}>{children}</Animated.View>
+      <View style={styles.fill} collapsable={false}>
+        <Animated.View style={[styles.fill, animated]}>{children}</Animated.View>
+      </View>
     </GestureDetector>
   );
 }

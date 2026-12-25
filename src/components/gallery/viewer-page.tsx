@@ -19,6 +19,10 @@ type Props = {
   height: number;
   /** Miniatura de la grilla: se ve mientras llega la vista previa. */
   thumbUrl: string | null;
+  /** Ancho entre alto de la foto, si se conoce. */
+  ratio: number | null;
+  /** Nombre para el lector de pantalla: «Foto 3 de 120, Foto DSC_4521». */
+  label: string;
   /** Sin valor: la vista previa se está pidiendo. */
   preview: PreviewState | undefined;
   zoomed: boolean;
@@ -36,6 +40,8 @@ export const ViewerPage = memo(function ViewerPage({
   width,
   height,
   thumbUrl,
+  ratio,
+  label,
   preview,
   zoomed,
   onZoomChange,
@@ -54,7 +60,13 @@ export const ViewerPage = memo(function ViewerPage({
   return (
     // Recorta: con zoom la foto no se sale sobre las vecinas.
     <View style={[styles.page, { width, height }]}>
-      <ZoomablePhoto width={width} height={height} zoomed={zoomed} onZoomChange={zoom}>
+      <ZoomablePhoto
+        width={width}
+        height={height}
+        ratio={ratio}
+        zoomed={zoomed}
+        onZoomChange={zoom}
+      >
         <Image
           source={url ? { uri: url, cacheKey: `${id}-preview` } : null}
           // La misma entrada de caché que la grilla: no se baja otra vez.
@@ -67,6 +79,9 @@ export const ViewerPage = memo(function ViewerPage({
           contentFit="contain"
           transition={160}
           onError={error}
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={label}
           style={styles.photo}
         />
       </ZoomablePhoto>
@@ -78,7 +93,7 @@ export const ViewerPage = memo(function ViewerPage({
         />
       ) : preview.status === "error" ? (
         <View style={styles.failed} pointerEvents="box-none">
-          <View style={styles.failedCard}>
+          <View style={styles.failedCard} accessibilityLiveRegion="polite">
             <Text style={styles.failedText}>{t("gallery.photoFailed")}</Text>
             <Pressable
               accessibilityRole="button"

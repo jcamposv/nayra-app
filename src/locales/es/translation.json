@@ -60,7 +60,9 @@
     "retry": "Reintentar",
     "counterLabel": "Foto {{current}} de {{total}}",
     "photoFailed": "No pudimos cargar esta foto.",
-    "saveFailed": "No se pudo guardar."
+    "saveFailed": "No se pudo guardar tu favorita.",
+    "saveFailedPhoto": "No se pudo guardar la foto {{code}}.",
+    "saveFailedMany": "No se pudieron guardar tus favoritas."
   },
   "sections": {
     "other": "Más fotos",

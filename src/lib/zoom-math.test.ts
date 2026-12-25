@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  clampOffset,
+  doubleTapTo,
+  fitContain,
+  MAX_SCALE,
+  panTo,
+  pinchTo,
+  type Point,
+  type Zoom,
+} from "./zoom-math.ts";
+
+const stage = { width: 400, height: 800 };
+/** Punto de la foto (desde su centro, sin zoom) que se ve en `screen`. */
+const imagePointAt = (zoom: Zoom, screen: Point): Point => ({
+  x: (screen.x - zoom.x) / zoom.scale,
+  y: (screen.y - zoom.y) / zoom.scale,
+});
+const near = (actual: Point, expected: Point) => {
+  assert.ok(Math.abs(actual.x - expected.x) < 1e-9, `x ${actual.x} ≠ ${expected.x}`);
+  assert.ok(Math.abs(actual.y - expected.y) < 1e-9, `y ${actual.y} ≠ ${expected.y}`);
+};
+
+describe("fitContain", () => {
+  it("ajusta una foto horizontal al ancho y una vertical al alto", () => {
+    assert.deepEqual(fitContain(stage, 2), { width: 400, height: 200 });
+    assert.deepEqual(fitContain(stage, 0.25), { width: 200, height: 800 });
+  });
+  it("sin proporción usa el escenario", () => {
+    assert.deepEqual(fitContain(stage, null), stage);
+  });
+});
+
+describe("clampOffset", () => {
+  const image = fitContain(stage, 2); // 400 × 200: bandas negras arriba y abajo
+
+  it("foto horizontal: no se arrastra hasta las bandas negras", () => {
+    // A 2× mide 800 × 400: sobra en horizontal, aún cabe en vertical.
+    assert.deepEqual(clampOffset({ x: 999, y: 999 }, stage, image, 2), { x: 200, y: 0 });
+    assert.deepEqual(clampOffset({ x: -999, y: -999 }, stage, image, 2), { x: -200, y: 0 });
+  });
+  it("foto vertical: el límite sale de la foto, no del escenario", () => {
+    const tall = fitContain(stage, 0.25); // 200 × 800
+    assert.deepEqual(clampOffset({ x: 999, y: 999 }, stage, tall, 2), { x: 0, y: 400 });
+    assert.deepEqual(clampOffset({ x: 9999, y: 9999 }, stage, tall, 4), { x: 200, y: 1200 });
+  });
+  it("sin zoom queda centrada", () => {
+    assert.deepEqual(clampOffset({ x: 50, y: -50 }, stage, image, 1), { x: 0, y: 0 });
+  });
+});
+
+describe("pinchTo", () => {
+  const image = stage;
+
+  it("volver a ampliar una foto ya ampliada y desplazada deja quieto el punto bajo los dedos", () => {
+    const start: Zoom = { scale: 2, x: 150, y: -80 };
+    const focal = { x: -100, y: 60 };
+    const under = imagePointAt(start, focal);
+    const next = pinchTo(start, focal, focal, 1.6, stage, image);
+    assert.equal(next.scale, 3.2);
+    near(imagePointAt(next, focal), under);
+  });
+  it("si los dedos se mueven, la foto los sigue", () => {
+    const start: Zoom = { scale: 2, x: 0, y: 0 };
+    const focalStart = { x: 20, y: 30 };
+    const focal = { x: 60, y: -10 };
+    const next = pinchTo(start, focalStart, focal, 1.5, stage, image);
+    near(imagePointAt(next, focal), imagePointAt(start, focalStart));
+  });
+  it("no pasa del máximo ni baja de 1, y a 1 vuelve al centro", () => {
+    const start: Zoom = { scale: 2, x: 150, y: -80 };
+    const focal = { x: -100, y: 60 };
+    assert.equal(pinchTo(start, focal, focal, 10, stage, image).scale, MAX_SCALE);
+    assert.deepEqual(pinchTo(start, focal, focal, 0.1, stage, image), { scale: 1, x: 0, y: 0 });
+  });
+});
+
+describe("panTo", () => {
+  it("mueve la foto con el dedo y se detiene en el borde", () => {
+    const start: Zoom = { scale: 2, x: 0, y: 0 };
+    assert.deepEqual(panTo(start, { x: 30, y: -40 }, stage, stage), { x: 30, y: -40 });
+    assert.deepEqual(panTo(start, { x: 900, y: -900 }, stage, stage), { x: 200, y: -400 });
+  });
+});
+
+describe("doubleTapTo", () => {
+  it("acerca dejando el punto tocado bajo el dedo", () => {
+    const point = { x: 40, y: -100 };
+    const next = doubleTapTo(point, stage, stage);
+    near(imagePointAt(next, point), point);
+  });
+  it("un toque en la banda negra acerca a la foto, no al negro", () => {
+    const image = fitContain(stage, 2); // 400 × 200
+    const next = doubleTapTo({ x: 0, y: 350 }, stage, image);
+    assert.equal(next.y, 0);
+  });
+});

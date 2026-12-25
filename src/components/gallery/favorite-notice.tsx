@@ -28,6 +28,8 @@ export function FavoriteNotice({ text, onRetry, tone = "light", style }: Props) 
     <View
       style={[styles.box, isDark ? styles.boxDark : styles.boxLight, style]}
       accessibilityRole="alert"
+      // Android lo lee al aparecer; en iOS lo anuncia `useFavoriteToggle`.
+      accessibilityLiveRegion="polite"
       // Sin botón no intercepta toques: debajo sigue la foto o la grilla.
       pointerEvents={onRetry ? "auto" : "none"}
     >

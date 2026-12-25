@@ -60,7 +60,9 @@
     "retry": "Try again",
     "counterLabel": "Photo {{current}} of {{total}}",
     "photoFailed": "We couldn't load this photo.",
-    "saveFailed": "Couldn't save."
+    "saveFailed": "Couldn't save your favorite.",
+    "saveFailedPhoto": "Couldn't save photo {{code}}.",
+    "saveFailedMany": "Couldn't save your favorites."
   },
   "sections": {
     "other": "More photos",

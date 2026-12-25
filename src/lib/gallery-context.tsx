@@ -56,6 +56,8 @@ const RETRY_MAX_MS = 30_000;
 
 type Entry = { url: string; expiresAt: number; code?: string };
 
+export type ToggleResult = "ok" | "limit_reached" | "already_submitted" | "error";
+
 type GalleryState = {
   session: StoredSession | null;
   manifest: Manifest | null;
@@ -67,9 +69,8 @@ type GalleryState = {
   ensureUrls: (ids: string[]) => void;
   /** La imagen falló: se descarta la URL y se pide otra. */
   markStale: (id: string) => void;
-  toggle: (
-    photoId: string,
-  ) => Promise<"ok" | "limit_reached" | "already_submitted" | "error">;
+  /** Deja la favorita en `selected` (el valor que se quiere, no «alternar»). */
+  toggle: (photoId: string, selected: boolean) => Promise<ToggleResult>;
   submit: () => Promise<boolean>;
   leave: () => Promise<void>;
   /** Vuelve a pedir la galería tras un error (botón «Reintentar»). */
@@ -114,13 +115,36 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadedId = useRef<string | null>(null);
+  /**
+   * Número de la carga más reciente. Una respuesta que llega tarde (de la
+   * galería anterior, o de un reintento viejo) no toca nada: ni el
+   * manifiesto, ni la sesión, ni `loading`, ni el error.
+   */
+  const loadSeq = useRef(0);
+  /** Sube cada vez que el servidor fija las favoritas (carga o relectura). */
+  const selectionEpoch = useRef(0);
+
+  /**
+   * Cambio de favorita en camino, por foto. `wanted` es el último valor que
+   * pidió el cliente: si toca otra vez antes de la respuesta, se manda al
+   * terminar el que está en vuelo (gana el último).
+   */
+  const flights = useRef<Map<string, { wanted: boolean; done: Promise<ToggleResult> }>>(
+    new Map(),
+  );
 
   /** `silent`: reintento de fondo; la pantalla de error sigue hasta que cargue. */
   const load = useCallback(async (silent = false) => {
+    const seq = ++loadSeq.current;
     const stored = await getActiveSession();
+    if (seq !== loadSeq.current) return;
     if (!stored) {
       router.replace("/access");
       return;
+    }
+    if (loadedId.current !== stored.galleryId) {
+      // Los corazones en camino son de la galería anterior.
+      flights.current.clear();
     }
     loadedId.current = stored.galleryId;
     if (!silent) {
@@ -129,8 +153,10 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     }
     try {
       const result = await fetchManifest(stored);
+      if (seq !== loadSeq.current) return;
       setError(null);
       tokenRef.current = result.session.token;
+      selectionEpoch.current += 1;
       setSession(result.session);
       setManifest(result.manifest);
       setSelected(new Set(result.manifest.selectedPhotoIds));
@@ -143,6 +169,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         ),
       );
     } catch (cause) {
+      if (seq !== loadSeq.current) return;
       if (cause instanceof ApiError && cause.code === "session_invalid") {
         void expire(stored.galleryId);
         return;
@@ -153,7 +180,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           : "errors.generic",
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [expire]);
 
@@ -331,15 +358,20 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
    * se envió desde otro dispositivo).
    */
   const refresh = useCallback(async () => {
+    // No abre una carga nueva: solo se descarta si entretanto hubo una.
+    const seq = loadSeq.current;
     const stored = await getActiveSession();
-    if (!stored) return;
+    if (!stored || seq !== loadSeq.current) return;
     try {
       const result = await fetchManifest(stored);
+      if (seq !== loadSeq.current) return;
       tokenRef.current = result.session.token;
+      selectionEpoch.current += 1;
       setSession(result.session);
       setManifest(result.manifest);
       setSelected(new Set(result.manifest.selectedPhotoIds));
     } catch (cause) {
+      if (seq !== loadSeq.current) return;
       if (cause instanceof ApiError && cause.code === "session_invalid") {
         void expire(stored.galleryId);
         return;
@@ -353,20 +385,20 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
-  // Fotos con el cambio en camino: un segundo toque no manda otro.
-  const toggling = useRef<Set<string>>(new Set());
+  const limit = manifest?.gallery.selectionLimit ?? null;
+  // Tope duro: sin precio por foto adicional no se puede pasar del paquete.
+  const hardLimit =
+    limit !== null && manifest?.gallery.extraPhotoPriceCents === null ? limit : null;
 
   /**
-   * El corazón cambia al instante y se confirma con el servidor. Si falla,
-   * vuelve a como estaba y quien llama avisa (ver `useFavoriteToggle`).
+   * El corazón cambia al instante y se confirma con el servidor. Se manda el
+   * valor que se quiere, no «alternar». Si falla, vuelve a lo último que
+   * confirmó el servidor y quien llama avisa (ver `useFavoriteToggle`).
    */
   const toggle = useCallback<GalleryState["toggle"]>(
-    async (photoId) => {
+    (photoId, desired) => {
       const token = tokenRef.current;
-      if (!token) return "error";
-      if (toggling.current.has(photoId)) return "ok";
-      toggling.current.add(photoId);
-      const was = selectedRef.current.has(photoId);
+      if (!token) return Promise.resolve("error");
       const mark = (on: boolean) =>
         setSelected((prev) => {
           if (prev.has(photoId) === on) return prev;
@@ -375,32 +407,72 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           else next.delete(photoId);
           return next;
         });
-      mark(!was);
-      try {
-        const result = await toggleSelectionApi(token, photoId);
-        mark(result.selected);
-        return "ok";
-      } catch (cause) {
-        mark(was);
-        if (cause instanceof ApiError) {
-          if (cause.code === "session_invalid") {
-            void expire();
-            return "error";
-          }
-          if (cause.code === "limit_reached") return "limit_reached";
-          // Se envió desde otro dispositivo: se trae el estado sellado para
-          // que la pantalla deje de ofrecer corazones.
-          if (cause.code === "already_submitted") {
-            void refresh();
-            return "already_submitted";
-          }
-        }
-        return "error";
-      } finally {
-        toggling.current.delete(photoId);
+
+      const flying = flights.current.get(photoId);
+      if (flying) {
+        flying.wanted = desired;
+        mark(desired);
+        return flying.done;
       }
+
+      let confirmed = selectedRef.current.has(photoId);
+      // En el tope no se marca para desmarcar enseguida: se avisa sin más.
+      if (
+        desired &&
+        !confirmed &&
+        hardLimit !== null &&
+        selectedRef.current.size >= hardLimit
+      ) {
+        return Promise.resolve("limit_reached");
+      }
+
+      const gallery = loadedId.current;
+      const epoch = selectionEpoch.current;
+      const flight = { wanted: desired, done: Promise.resolve<ToggleResult>("ok") };
+      const run = async (): Promise<ToggleResult> => {
+        try {
+          for (;;) {
+            const sending = flight.wanted;
+            try {
+              const result = await toggleSelectionApi(token, photoId, sending);
+              // Otra galería: esta respuesta ya no es de lo que se ve.
+              if (loadedId.current !== gallery) return "ok";
+              confirmed = result.selected;
+              if (flight.wanted !== sending) continue;
+              mark(confirmed);
+              return "ok";
+            } catch (cause) {
+              if (loadedId.current !== gallery) return "ok";
+              // Hay un toque más nuevo: se intenta con ese valor.
+              if (flight.wanted !== sending) continue;
+              // Si el manifiesto se releyó entretanto, manda lo que trajo.
+              if (selectionEpoch.current === epoch) mark(confirmed);
+              if (cause instanceof ApiError) {
+                if (cause.code === "session_invalid") {
+                  void expire();
+                  return "error";
+                }
+                if (cause.code === "limit_reached") return "limit_reached";
+                // Se envió desde otro dispositivo: se trae el estado sellado
+                // para que la pantalla deje de ofrecer corazones.
+                if (cause.code === "already_submitted") {
+                  void refresh();
+                  return "already_submitted";
+                }
+              }
+              return "error";
+            }
+          }
+        } finally {
+          if (flights.current.get(photoId) === flight) flights.current.delete(photoId);
+        }
+      };
+      flights.current.set(photoId, flight);
+      mark(desired);
+      flight.done = run();
+      return flight.done;
     },
-    [expire, refresh],
+    [expire, refresh, hardLimit],
   );
 
   const submit = useCallback(async () => {

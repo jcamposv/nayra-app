@@ -32,7 +32,8 @@ type Props = {
   /** Con la selección enviada ya no se puede cambiar: se oculta el corazón. */
   locked: boolean;
   onOpen: (id: string) => void;
-  onToggle: (id: string) => void;
+  /** Recibe el valor que se quiere dejar, no «alternar». */
+  onToggle: (id: string, selected: boolean) => void;
   onError: (id: string) => void;
 };
 
@@ -57,7 +58,10 @@ export const PhotoTile = memo(function PhotoTile({
   const { t } = useTranslation();
 
   const open = useCallback(() => onOpen(id), [onOpen, id]);
-  const toggle = useCallback(() => onToggle(id), [onToggle, id]);
+  const toggle = useCallback(
+    () => onToggle(id, !selected),
+    [onToggle, id, selected],
+  );
   const error = useCallback(() => onError(id), [onError, id]);
 
   // La geometría vive en el elemento raíz: masonry mide lo que devuelve

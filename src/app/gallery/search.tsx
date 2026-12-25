@@ -23,7 +23,7 @@ import {
 } from "@/api/client";
 import { Button } from "@/components/button";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
-import { favoritesOn } from "@/lib/cover";
+import { selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import {
   normalizeQuery,
@@ -140,9 +140,7 @@ export default function GallerySearchScreen() {
   );
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
-  const locked = manifest
-    ? manifest.gallery.selectionSubmittedAt != null || !favoritesOn(manifest.gallery)
-    : true;
+  const locked = manifest ? selectionLocked(manifest.gallery) : true;
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<PhotoMeta>[] }) => {

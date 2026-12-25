@@ -90,3 +90,11 @@ export function mergeCoverUrls<T extends { id: string; coverUrl?: string | null 
 export function favoritesOn(gallery: { favoritesEnabled?: boolean }): boolean {
   return gallery.favoritesEnabled !== false;
 }
+
+/** Selección enviada o galería de solo entrega: sin corazón. */
+export function selectionLocked(gallery: {
+  favoritesEnabled?: boolean;
+  selectionSubmittedAt: string | null;
+}): boolean {
+  return gallery.selectionSubmittedAt != null || !favoritesOn(gallery);
+}

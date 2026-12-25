@@ -20,7 +20,7 @@ import { FavoriteNotice } from "@/components/gallery/favorite-notice";
 import { ViewerPage } from "@/components/gallery/viewer-page";
 import { PhotoCodeLabel } from "@/components/photo-code-label";
 import { ProtectedLine } from "@/components/protected-line";
-import { favoritesOn } from "@/lib/cover";
+import { selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
@@ -38,7 +38,8 @@ export default function PhotoViewerScreen() {
   // Alto del área de la foto, entre la barra de arriba y los controles.
   const [stageHeight, setStageHeight] = useState(0);
   const insets = useSafeAreaInsets();
-  const { manifest, session, selected, urls, ensureUrls } = useGallery();
+  const { manifest, session, selected, urls, ensureUrls, expireSession } =
+    useGallery();
   const { notice, onRetry, onToggle } = useFavoriteToggle();
 
   const photos = manifest?.photos ?? [];
@@ -48,19 +49,27 @@ export default function PhotoViewerScreen() {
   );
   const [index, setIndex] = useState(initialIndex);
   const indexRef = useRef(initialIndex);
+  /**
+   * Foto a la que van los botones. Avanza con cada toque, sin esperar a que
+   * la lista llegue: dos toques seguidos en «Siguiente» pasan dos fotos.
+   */
+  const targetRef = useRef<number | null>(null);
   // Foto con zoom, si la hay.
   const [zoomedId, setZoomedId] = useState<string | null>(null);
   const listRef = useRef<FlashListRef<PhotoMeta>>(null);
 
   // La foto visible y sus vecinas: el volumen es bajo, así que no hace falta
   // ni lote ni ventana como en la grilla.
-  const wanted = [photos[index - 1], photos[index], photos[index + 1]]
-    .filter((photo): photo is PhotoMeta => Boolean(photo))
-    .map((photo) => photo.id);
-  const { previews, retry, fail } = usePhotoPreviews(session?.token, wanted);
+  const wantedKey = [photos[index - 1], photos[index], photos[index + 1]]
+    .flatMap((photo) => photo?.id ?? [])
+    .join(",");
+  const { previews, retry, fail } = usePhotoPreviews(
+    session?.token,
+    wantedKey,
+    expireSession,
+  );
   // Su miniatura puede no estar pedida (se entró desde la búsqueda) o tener
   // la firma caducada.
-  const wantedKey = wanted.join(",");
   useEffect(() => {
     if (wantedKey) ensureUrls(wantedKey.split(","));
   }, [wantedKey, ensureUrls]);
@@ -71,6 +80,7 @@ export default function PhotoViewerScreen() {
       const first = viewableItems[0]?.index;
       if (typeof first !== "number" || first === indexRef.current) return;
       indexRef.current = first;
+      if (targetRef.current === first) targetRef.current = null;
       setIndex(first);
       // Otra foto: el zoom vuelve a cero y la lista se puede deslizar.
       setZoomedId(null);
@@ -85,17 +95,37 @@ export default function PhotoViewerScreen() {
     setZoomedId((prev) => (zoomed ? id : prev === id ? null : prev));
   }, []);
 
-  const goTo = useCallback((next: number) => {
-    void listRef.current?.scrollToIndex({ index: next, animated: true });
+  const goBy = useCallback(
+    (step: number) => {
+      const from = targetRef.current ?? indexRef.current;
+      const next = Math.min(total - 1, Math.max(0, from + step));
+      if (next === from) return;
+      targetRef.current = next;
+      void listRef.current?.scrollToIndex({ index: next, animated: true });
+    },
+    [total],
+  );
+  const goPrev = useCallback(() => goBy(-1), [goBy]);
+  const goNext = useCallback(() => goBy(1), [goBy]);
+  // El cliente arrastró: los botones vuelven a partir de lo que se ve.
+  const onScrollBeginDrag = useCallback(() => {
+    targetRef.current = null;
   }, []);
 
   const renderItem = useCallback(
-    ({ item }: { item: PhotoMeta }) => (
+    ({ item, index: position }: { item: PhotoMeta; index: number }) => (
       <ViewerPage
         id={item.id}
         width={width}
         height={stageHeight}
         thumbUrl={urls[item.id]?.url ?? null}
+        ratio={item.w && item.h ? item.w / item.h : null}
+        label={[
+          t("gallery.counterLabel", { current: position + 1, total }),
+          item.code ? t("gallery.photoCode", { code: item.code }) : null,
+        ]
+          .filter(Boolean)
+          .join(", ")}
         preview={previews[item.id]}
         zoomed={zoomedId === item.id}
         onZoomChange={onZoomChange}
@@ -103,17 +133,23 @@ export default function PhotoViewerScreen() {
         onImageError={fail}
       />
     ),
-    [previews, urls, width, stageHeight, zoomedId, onZoomChange, retry, fail],
+    [previews, urls, width, stageHeight, zoomedId, onZoomChange, retry, fail, t, total],
   );
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
 
   const current = photos[index];
   const isSelected = current ? selected.has(current.id) : false;
-  // Selección enviada o galería de solo entrega: sin corazón.
-  const locked =
-    manifest?.gallery.selectionSubmittedAt != null ||
-    (manifest ? !favoritesOn(manifest.gallery) : false);
+  const locked = manifest ? selectionLocked(manifest.gallery) : false;
+
+  // Quien no ve la tarjeta de error tiene que enterarse de que la foto que
+  // tiene delante no cargó.
+  const currentFailed = current ? previews[current.id]?.status === "error" : false;
+  useEffect(() => {
+    if (currentFailed) {
+      AccessibilityInfo.announceForAccessibility(t("gallery.photoFailed"));
+    }
+  }, [currentFailed, t]);
 
   return (
     <GestureHandlerRootView
@@ -180,6 +216,7 @@ export default function PhotoViewerScreen() {
             pagingEnabled
             // Con zoom, el dedo mueve la foto; para pasar están los botones.
             scrollEnabled={zoomedId === null}
+            onScrollBeginDrag={onScrollBeginDrag}
             showsHorizontalScrollIndicator={false}
             initialScrollIndex={initialIndex}
             onViewableItemsChanged={onViewableItemsChanged}
@@ -207,7 +244,7 @@ export default function PhotoViewerScreen() {
             accessibilityLabel={t("gallery.prev")}
             accessibilityState={{ disabled: index === 0 }}
             disabled={index === 0}
-            onPress={() => goTo(index - 1)}
+            onPress={goPrev}
             style={({ pressed }) => [
               styles.navButton,
               pressed && styles.pressed,
@@ -223,7 +260,7 @@ export default function PhotoViewerScreen() {
                 isSelected ? "gallery.unselect" : "gallery.select",
               )}
               accessibilityState={{ selected: isSelected }}
-              onPress={() => void onToggle(current.id)}
+              onPress={() => void onToggle(current.id, !isSelected)}
               style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}
             >
               <View style={[styles.heartDisc, isSelected && styles.heartDiscSelected]}>
@@ -246,7 +283,7 @@ export default function PhotoViewerScreen() {
             accessibilityLabel={t("gallery.next")}
             accessibilityState={{ disabled: index >= total - 1 }}
             disabled={index >= total - 1}
-            onPress={() => goTo(index + 1)}
+            onPress={goNext}
             style={({ pressed }) => [
               styles.navButton,
               pressed && styles.pressed,
@@ -324,7 +361,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
-    height: 52,
+    // Con letra grande la etiqueta pasa a dos líneas y el botón crece.
+    minHeight: 52,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: dark.border,
@@ -342,6 +382,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemibold,
     color: dark.foreground,
     fontSize: 16,
+    flexShrink: 1,
+    textAlign: "center",
   },
   notice: { bottom: spacing.md },
 });
