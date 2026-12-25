@@ -11,6 +11,7 @@ import {
   touchCenter,
   touchSpan,
   type Point,
+  type Size,
   type Zoom,
 } from "./zoom-math.ts";
 
@@ -97,6 +98,31 @@ describe("doubleTapTo", () => {
     const image = fitContain(stage, 2); // 400 × 200
     const next = doubleTapTo({ x: 0, y: 350 }, stage, image);
     assert.equal(next.y, 0);
+  });
+});
+
+describe("pinchTo: nuevo punto de partida al cambiar los dedos", () => {
+  const stage: Size = { width: 400, height: 600 };
+  const image: Size = { width: 400, height: 300 };
+  // La foto ya ampliada y desplazada, y un dedo que vuelve a apoyarse lejos:
+  // el punto entre los dedos pasa de (-50, 0) a (36, 10) sin que se muevan.
+  const now: Zoom = { scale: 2, x: -40, y: 0 };
+  const focal: Point = { x: 36, y: 10 };
+
+  it("con el punto de partida viejo la foto salta", () => {
+    const old = pinchTo({ scale: 1, x: 0, y: 0 }, { x: -50, y: 0 }, focal, 2, stage, image);
+    assert.notEqual(old.x, now.x);
+  });
+  it("tomando el estado actual como partida, con los dedos quietos no cambia nada", () => {
+    // La escala del gesto es acumulada (2): se compara consigo misma.
+    assert.deepEqual(pinchTo(now, focal, focal, 2 / 2, stage, image), now);
+  });
+  it("y desde ahí sigue a los dedos", () => {
+    const next = pinchTo(now, focal, { x: 46, y: 10 }, 2.2 / 2, stage, image);
+    assert.ok(Math.abs(next.scale - 2.2) < 1e-9);
+    // El punto de la foto bajo los dedos sigue bajo ellos.
+    const under = (focal.x - now.x) / now.scale;
+    assert.ok(Math.abs((46 - next.x) / next.scale - under) < 1e-9);
   });
 });
 

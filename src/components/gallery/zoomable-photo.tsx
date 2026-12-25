@@ -73,7 +73,9 @@ export function ZoomablePhoto({
   const twoFingers = useSharedValue(false);
   const tapBlocked = useSharedValue(false);
   const span = useSharedValue(0);
-  const spanStart = useSharedValue(0);
+  // Lectura del pellizco en el punto de partida (distancia o escala).
+  const readingStart = useSharedValue(1);
+  const pointers = useSharedValue(0);
   const centerX = useSharedValue(0);
   const centerY = useSharedValue(0);
   const rebase = useSharedValue(false);
@@ -105,28 +107,30 @@ export function ZoomablePhoto({
   }, [width, height, imageWidth, imageHeight, scale, x, y]);
 
   const pinch = Gesture.Pinch()
-    .onStart((event) => {
-      const fromTouches = SCALE_FROM_TOUCHES && span.get() > 0;
-      rebase.set(false);
-      spanStart.set(span.get());
-      startScale.set(scale.get());
-      startX.set(x.get());
-      startY.set(y.get());
-      focalStartX.set((fromTouches ? centerX.get() : event.focalX) - width / 2);
-      focalStartY.set((fromTouches ? centerY.get() : event.focalY) - height / 2);
+    .onStart(() => {
+      rebase.set(true);
     })
     .onUpdate((event) => {
-      // Al levantar un dedo el centro del gesto salta al que queda: sin esto
-      // la foto daría un brinco al soltar.
+      // Regla única: cada vez que cambian los dedos, el tamaño y la posición
+      // de ese momento pasan a ser el punto de partida, y hasta tenerlo no
+      // se mueve nada. Sin esto, al volver a apoyar un dedo la foto saltaría
+      // lo que se movió el punto entre los dedos.
+      if (event.numberOfPointers !== pointers.get()) {
+        pointers.set(event.numberOfPointers);
+        rebase.set(true);
+      }
+      // Con un dedo el centro del gesto es ese dedo: no se aplica.
       if (event.numberOfPointers < 2) return;
-      const fromTouches = SCALE_FROM_TOUCHES && spanStart.get() > 0;
-      const focalX = (fromTouches ? centerX.get() : event.focalX) - width / 2;
-      const focalY = (fromTouches ? centerY.get() : event.focalY) - height / 2;
+      // La escala del gesto es acumulada: se compara con la del punto de
+      // partida. En iOS se usa la distancia entre los dedos.
+      const reading = SCALE_FROM_TOUCHES ? span.get() : event.scale;
+      const focalX = (SCALE_FROM_TOUCHES ? centerX.get() : event.focalX) - width / 2;
+      const focalY = (SCALE_FROM_TOUCHES ? centerY.get() : event.focalY) - height / 2;
       if (rebase.get()) {
-        // Sin distancia nueva todavía: espera a que los dedos se muevan.
-        if (span.get() === 0) return;
+        // Sin lectura nueva todavía: espera a que los dedos se muevan.
+        if (reading <= 0) return;
         rebase.set(false);
-        spanStart.set(span.get());
+        readingStart.set(reading);
         startScale.set(scale.get());
         startX.set(x.get());
         startY.set(y.get());
@@ -138,7 +142,7 @@ export function ZoomablePhoto({
         { scale: startScale.get(), x: startX.get(), y: startY.get() },
         { x: focalStartX.get(), y: focalStartY.get() },
         { x: focalX, y: focalY },
-        fromTouches ? span.get() / spanStart.get() : event.scale,
+        reading / readingStart.get(),
         { width, height },
         { width: imageWidth, height: imageHeight },
       );
@@ -161,11 +165,10 @@ export function ZoomablePhoto({
     });
 
   if (SCALE_FROM_TOUCHES) {
-    // En iOS el pellizco sigue vivo mientras quede un dedo y no vuelve a
-    // empezar cuando el otro se apoya de nuevo. Al cambiar los dedos que se
-    // miden hay que tomar otra vez la base: si no, la escala se calcularía
-    // con la distancia nueva contra la vieja y la foto cambiaría de tamaño
-    // de golpe.
+    // En iOS el pellizco sigue vivo mientras quede un dedo, y el número de
+    // dedos del gesto no siempre baja al levantar uno: el cambio de dedos se
+    // detecta aquí, con los toques. Si no, la escala se calcularía con la
+    // distancia nueva contra la vieja y la foto cambiaría de tamaño de golpe.
     // Fuera de la cadena de `Gesture.Pinch()` no se convierten solas en
     // worklets: sin la marca correrían en otro hilo, a destiempo.
     pinch
