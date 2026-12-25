@@ -23,7 +23,7 @@ import { SectionHeader } from "@/components/gallery/section-header";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
 import { Logo } from "@/components/logo";
 import { ProtectedLine } from "@/components/protected-line";
-import { favoritesOn } from "@/lib/cover";
+import { favoritesOn, selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import {
   groupBySection,
@@ -32,13 +32,13 @@ import {
   jumpStep,
   type GalleryRow,
 } from "@/lib/gallery-sections";
+import { FavoriteNotice } from "@/components/gallery/favorite-notice";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
 import { useLayout } from "@/lib/layout";
 import {
   colors,
   fonts,
   fontSize,
-  radius,
   serifTracking,
   spacing,
 } from "@/lib/theme";
@@ -85,7 +85,7 @@ export default function GalleryGridScreen() {
     leave,
     retry,
   } = useGallery();
-  const { notice, onToggle } = useFavoriteToggle();
+  const { notice, onRetry, onToggle } = useFavoriteToggle();
   const [chosenFilter, setFilter] = useState<Filter>("all");
   // Sin favoritas no hay pestaña «Favoritas»: al quitar la última se vuelve
   // a «Todas» en vez de quedar en una lista vacía y sin pestañas.
@@ -214,7 +214,7 @@ export default function GalleryGridScreen() {
   }, []);
 
   const submitted = manifest?.gallery.selectionSubmittedAt != null;
-  const locked = submitted || !favorites;
+  const locked = manifest ? selectionLocked(manifest.gallery) : false;
 
   const renderItem = useCallback(
     ({ item: row }: { item: Row }) => {
@@ -265,6 +265,13 @@ export default function GalleryGridScreen() {
             style={styles.retry}
           />
         ) : null}
+        {/* Salida aunque no haya red: la lista vive en el dispositivo. */}
+        <Button
+          label={t("menu.switch")}
+          variant="ghost"
+          onPress={() => router.push("/galleries")}
+          style={styles.switch}
+        />
       </SafeAreaView>
     );
   }
@@ -412,9 +419,7 @@ export default function GalleryGridScreen() {
       </View>
 
       {notice ? (
-        <View style={styles.notice} accessibilityRole="alert">
-          <Text style={styles.noticeText}>{notice}</Text>
-        </View>
+        <FavoriteNotice text={notice} onRetry={onRetry} style={styles.notice} />
       ) : null}
 
       <View style={styles.bar}>
@@ -561,6 +566,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   retry: { alignSelf: "stretch", marginTop: spacing.sm },
+  switch: { alignSelf: "stretch" },
   madeWith: {
     flexDirection: "row",
     alignItems: "center",
@@ -573,21 +579,7 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.muted,
   },
-  notice: {
-    position: "absolute",
-    left: spacing.md,
-    right: spacing.md,
-    bottom: 132,
-    backgroundColor: colors.foreground,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-  },
-  noticeText: {
-    fontFamily: fonts.sans,
-    color: colors.onPrimary,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-  },
+  notice: { bottom: 132 },
   bar: {
     paddingHorizontal: spacing.md,
     paddingTop: 12,

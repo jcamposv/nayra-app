@@ -250,15 +250,25 @@ export function fetchPhotoUrls(
   return request("/photo-urls", { method: "POST", body: { ids }, token });
 }
 
+/** Android no pone tope al `fetch`: sin esto un corazón puede quedar colgado. */
+const TOGGLE_TIMEOUT_MS = 15_000;
+
+/**
+ * Deja la favorita en `selected`. Se manda el valor y no «alternar»: si la
+ * respuesta se pierde, repetir la petición no deshace lo ya guardado. Un
+ * servidor anterior ignora el campo y alterna; por eso manda la respuesta.
+ */
 export function toggleSelection(
   token: string,
   photoId: string,
+  selected: boolean,
 ): Promise<{ selected: boolean; count: number }> {
   return request("/selections/toggle", {
     method: "POST",
-    body: { photoId },
+    body: { photoId, selected },
     token,
     studioToken: true,
+    timeoutMs: TOGGLE_TIMEOUT_MS,
   });
 }
 

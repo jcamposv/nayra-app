@@ -23,7 +23,7 @@ import {
 } from "@/api/client";
 import { Button } from "@/components/button";
 import { PhotoTile, tileRatio } from "@/components/photo-tile";
-import { favoritesOn } from "@/lib/cover";
+import { selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
 import {
   normalizeQuery,
@@ -31,6 +31,7 @@ import {
   SEARCH_MAX_LENGTH,
 } from "@/lib/gallery-sections";
 import { useLayout } from "@/lib/layout";
+import { FavoriteNotice } from "@/components/gallery/favorite-notice";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
 import { colors, fonts, fontSize, radius, spacing } from "@/lib/theme";
 
@@ -74,7 +75,7 @@ export default function GallerySearchScreen() {
   const { columns } = useLayout();
   const { manifest, session, selected, urls, ensureUrls, markStale, expireSession } =
     useGallery();
-  const { notice, onToggle } = useFavoriteToggle();
+  const { notice, onRetry, onToggle } = useFavoriteToggle();
   const [text, setText] = useState("");
   const [state, setState] = useState<State>({ status: "idle" });
   const inflight = useRef<AbortController | null>(null);
@@ -139,9 +140,7 @@ export default function GallerySearchScreen() {
   );
 
   const columnWidth = (width - GAP * (columns + 1)) / columns;
-  const locked = manifest
-    ? manifest.gallery.selectionSubmittedAt != null || !favoritesOn(manifest.gallery)
-    : true;
+  const locked = manifest ? selectionLocked(manifest.gallery) : true;
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<PhotoMeta>[] }) => {
@@ -237,9 +236,7 @@ export default function GallerySearchScreen() {
       ) : null}
 
       {notice ? (
-        <View style={styles.notice} accessibilityRole="alert">
-          <Text style={styles.noticeText}>{notice}</Text>
-        </View>
+        <FavoriteNotice text={notice} onRetry={onRetry} style={styles.notice} />
       ) : null}
     </SafeAreaView>
   );
@@ -396,19 +393,5 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.xl,
   },
-  notice: {
-    position: "absolute",
-    left: spacing.md,
-    right: spacing.md,
-    bottom: spacing.xl * 2,
-    backgroundColor: colors.foreground,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-  },
-  noticeText: {
-    fontFamily: fonts.sans,
-    color: colors.onPrimary,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-  },
+  notice: { bottom: spacing.xl * 2 },
 });

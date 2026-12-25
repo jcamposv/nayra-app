@@ -11,7 +11,11 @@
     "submitted": "Tu selección se ha enviado.",
     "submittedHint": "Tu fotógrafo la ha recibido y te contactará para la entrega.",
     "alreadySubmitted": "Ya has enviado tu selección.",
-    "notFound": "El enlace no es válido o la galería ha caducado. Pídele a tu fotógrafo un enlace nuevo."
+    "notFound": "El enlace no es válido o la galería ha caducado. Pídele a tu fotógrafo un enlace nuevo.",
+    "photoFailed": "No hemos podido cargar esta foto.",
+    "saveFailed": "No se ha podido guardar tu favorita.",
+    "saveFailedPhoto": "No se ha podido guardar la foto {{code}}.",
+    "saveFailedMany": "No se han podido guardar tus favoritas."
   },
   "search": {
     "empty": "No hemos encontrado fotos con «{{q}}».",
