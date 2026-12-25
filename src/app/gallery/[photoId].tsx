@@ -1,26 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
+  AccessibilityInfo,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { FlashList, type ViewToken } from "@shopify/flash-list";
-import { Image } from "expo-image";
+import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { Heart, X } from "lucide-react-native";
+import { ChevronLeft, ChevronRight, Heart, X } from "lucide-react-native";
 
-import { fetchPreview, type PhotoMeta } from "@/api/client";
+import type { PhotoMeta } from "@/api/client";
+import { FavoriteNotice } from "@/components/gallery/favorite-notice";
+import { ViewerPage } from "@/components/gallery/viewer-page";
+import { PhotoCodeLabel } from "@/components/photo-code-label";
+import { ProtectedLine } from "@/components/protected-line";
 import { favoritesOn } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
-import { ProtectedLine } from "@/components/protected-line";
 import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
-import { PhotoCodeLabel } from "@/components/photo-code-label";
+import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
+import { usePhotoPreviews } from "@/lib/use-photo-previews";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 60 } as const;
 
@@ -34,7 +38,8 @@ export default function PhotoViewerScreen() {
   // Alto del área de la foto, entre la barra de arriba y los controles.
   const [stageHeight, setStageHeight] = useState(0);
   const insets = useSafeAreaInsets();
-  const { manifest, session, selected, toggle } = useGallery();
+  const { manifest, session, selected, urls, ensureUrls } = useGallery();
+  const { notice, onRetry, onToggle } = useFavoriteToggle();
 
   const photos = manifest?.photos ?? [];
   const initialIndex = Math.max(
@@ -42,102 +47,66 @@ export default function PhotoViewerScreen() {
     photos.findIndex((photo) => photo.id === photoId),
   );
   const [index, setIndex] = useState(initialIndex);
-  const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const indexRef = useRef(initialIndex);
+  // Foto con zoom, si la hay.
+  const [zoomedId, setZoomedId] = useState<string | null>(null);
+  const listRef = useRef<FlashListRef<PhotoMeta>>(null);
 
-  useEffect(
-    () => () => {
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    },
-    [],
-  );
-  // Ids ya pedidos. Sin esto, cada preview que llega vuelve a disparar el
-  // efecto y las vecinas se piden dos y tres veces antes de resolver.
-  const requested = useRef<Set<string>>(new Set());
-
-  // Se piden los previews de la foto visible y sus vecinas: el volumen es
-  // bajo, así que no hace falta ni lote ni ventana como en la grilla.
+  // La foto visible y sus vecinas: el volumen es bajo, así que no hace falta
+  // ni lote ni ventana como en la grilla.
+  const wanted = [photos[index - 1], photos[index], photos[index + 1]]
+    .filter((photo): photo is PhotoMeta => Boolean(photo))
+    .map((photo) => photo.id);
+  const { previews, retry, fail } = usePhotoPreviews(session?.token, wanted);
+  // Su miniatura puede no estar pedida (se entró desde la búsqueda) o tener
+  // la firma caducada.
+  const wantedKey = wanted.join(",");
   useEffect(() => {
-    const token = session?.token;
-    if (!token) return;
-    const wanted = [photos[index - 1], photos[index], photos[index + 1]].filter(
-      (photo): photo is PhotoMeta => Boolean(photo),
-    );
-    let active = true;
-    for (const photo of wanted) {
-      if (requested.current.has(photo.id)) continue;
-      requested.current.add(photo.id);
-      fetchPreview(token, photo.id)
-        .then((result) => {
-          if (active) {
-            setPreviews((prev) => ({ ...prev, [photo.id]: result.url }));
-          }
-        })
-        .catch(() => {
-          // Se libera para reintentar al volver a pasar por esta foto.
-          requested.current.delete(photo.id);
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [index, photos, session?.token]);
+    if (wantedKey) ensureUrls(wantedKey.split(","));
+  }, [wantedKey, ensureUrls]);
 
+  const total = photos.length;
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<PhotoMeta>[] }) => {
       const first = viewableItems[0]?.index;
-      if (typeof first === "number") setIndex(first);
+      if (typeof first !== "number" || first === indexRef.current) return;
+      indexRef.current = first;
+      setIndex(first);
+      // Otra foto: el zoom vuelve a cero y la lista se puede deslizar.
+      setZoomedId(null);
+      AccessibilityInfo.announceForAccessibility(
+        t("gallery.counterLabel", { current: first + 1, total }),
+      );
     },
-    [],
+    [t, total],
   );
+
+  const onZoomChange = useCallback((id: string, zoomed: boolean) => {
+    setZoomedId((prev) => (zoomed ? id : prev === id ? null : prev));
+  }, []);
+
+  const goTo = useCallback((next: number) => {
+    void listRef.current?.scrollToIndex({ index: next, animated: true });
+  }, []);
 
   const renderItem = useCallback(
     ({ item }: { item: PhotoMeta }) => (
-      <View style={{ width, height: stageHeight }}>
-        <Image
-          source={
-            previews[item.id]
-              ? { uri: previews[item.id], cacheKey: `${item.id}-preview` }
-              : null
-          }
-          // En memoria y no en disco: el preview de 1600px es el artefacto
-          // más valioso que toca el dispositivo, y son pocas a la vez.
-          cachePolicy="memory"
-          recyclingKey={item.id}
-          contentFit="contain"
-          transition={160}
-          style={styles.photo}
-        />
-        {!previews[item.id] ? (
-          <ActivityIndicator style={styles.spinner} color={dark.foreground} />
-        ) : null}
-      </View>
+      <ViewerPage
+        id={item.id}
+        width={width}
+        height={stageHeight}
+        thumbUrl={urls[item.id]?.url ?? null}
+        preview={previews[item.id]}
+        zoomed={zoomedId === item.id}
+        onZoomChange={onZoomChange}
+        onRetry={retry}
+        onImageError={fail}
+      />
     ),
-    [previews, width, stageHeight],
+    [previews, urls, width, stageHeight, zoomedId, onZoomChange, retry, fail],
   );
 
   const keyExtractor = useCallback((item: PhotoMeta) => item.id, []);
-
-  const onToggle = useCallback(
-    async (id: string) => {
-      const result = await toggle(id);
-      const message =
-        result === "limit_reached"
-          ? t("gallery.limitReached", {
-              count: manifest?.gallery.selectionLimit ?? 0,
-              limit: manifest?.gallery.selectionLimit ?? 0,
-            })
-          : result === "already_submitted"
-            ? t("gallery.alreadySubmitted")
-            : null;
-      if (!message) return;
-      setNotice(message);
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-      noticeTimer.current = setTimeout(() => setNotice(null), 2600);
-    },
-    [toggle, t, manifest?.gallery.selectionLimit],
-  );
 
   const current = photos[index];
   const isSelected = current ? selected.has(current.id) : false;
@@ -147,7 +116,7 @@ export default function PhotoViewerScreen() {
     (manifest ? !favoritesOn(manifest.gallery) : false);
 
   return (
-    <View
+    <GestureHandlerRootView
       style={[
         styles.root,
         { paddingTop: insets.top, paddingBottom: insets.bottom + spacing.sm },
@@ -166,8 +135,14 @@ export default function PhotoViewerScreen() {
             <X size={24} color={dark.foreground} strokeWidth={1.25} />
           </Pressable>
         </View>
-        <Text style={styles.counter}>
-          {t("gallery.counter", { current: index + 1, total: photos.length })}
+        <Text
+          style={styles.counter}
+          accessibilityLabel={t("gallery.counterLabel", {
+            current: index + 1,
+            total,
+          })}
+        >
+          {t("gallery.counter", { current: index + 1, total })}
         </Text>
         <View style={[styles.side, styles.sideEnd]}>
           {current?.code ? (
@@ -197,11 +172,14 @@ export default function PhotoViewerScreen() {
       >
         {stageHeight > 0 ? (
           <FlashList
+            ref={listRef}
             data={photos}
             renderItem={renderItem}
             keyExtractor={keyExtractor}
             horizontal
             pagingEnabled
+            // Con zoom, el dedo mueve la foto; para pasar están los botones.
+            scrollEnabled={zoomedId === null}
             showsHorizontalScrollIndicator={false}
             initialScrollIndex={initialIndex}
             onViewableItemsChanged={onViewableItemsChanged}
@@ -212,47 +190,82 @@ export default function PhotoViewerScreen() {
         {/* Fuera del bloque del corazón: si la selección quedó sellada el
             corazón desaparece, pero el aviso tiene que seguir viéndose. */}
         {notice ? (
-          <View style={styles.notice} accessibilityRole="alert" pointerEvents="none">
-            <Text style={styles.noticeText}>{notice}</Text>
-          </View>
+          <FavoriteNotice
+            text={notice}
+            onRetry={onRetry}
+            tone="dark"
+            style={styles.notice}
+          />
         ) : null}
       </View>
 
       <View style={styles.bottom}>
-        {current && !locked ? (
+        {/* Fuera de la foto y siempre visibles: pasar no depende del gesto. */}
+        <View style={styles.controls}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t(
-              isSelected ? "gallery.unselect" : "gallery.select",
-            )}
-            accessibilityState={{ selected: isSelected }}
-            onPress={() => void onToggle(current.id)}
-            style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}
+            accessibilityLabel={t("gallery.prev")}
+            accessibilityState={{ disabled: index === 0 }}
+            disabled={index === 0}
+            onPress={() => goTo(index - 1)}
+            style={({ pressed }) => [
+              styles.navButton,
+              pressed && styles.pressed,
+              index === 0 && styles.disabled,
+            ]}
           >
-            <View style={[styles.heartDisc, isSelected && styles.heartDiscSelected]}>
-              <Heart
-                size={16}
-                strokeWidth={1.5}
-                color={isSelected ? colors.wine : dark.foreground}
-                fill={isSelected ? colors.wine : "transparent"}
-              />
-            </View>
-            <Text style={styles.heartLabel}>
-              {t(isSelected ? "gallery.unselect" : "gallery.select")}
-            </Text>
+            <ChevronLeft size={24} color={dark.foreground} strokeWidth={1.25} />
           </Pressable>
-        ) : null}
+          {current && !locked ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(
+                isSelected ? "gallery.unselect" : "gallery.select",
+              )}
+              accessibilityState={{ selected: isSelected }}
+              onPress={() => void onToggle(current.id)}
+              style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}
+            >
+              <View style={[styles.heartDisc, isSelected && styles.heartDiscSelected]}>
+                <Heart
+                  size={16}
+                  strokeWidth={1.5}
+                  color={isSelected ? colors.wine : dark.foreground}
+                  fill={isSelected ? colors.wine : "transparent"}
+                />
+              </View>
+              <Text style={styles.heartLabel}>
+                {t(isSelected ? "gallery.unselect" : "gallery.select")}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.heartSpace} />
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("gallery.next")}
+            accessibilityState={{ disabled: index >= total - 1 }}
+            disabled={index >= total - 1}
+            onPress={() => goTo(index + 1)}
+            style={({ pressed }) => [
+              styles.navButton,
+              pressed && styles.pressed,
+              index >= total - 1 && styles.disabled,
+            ]}
+          >
+            <ChevronRight size={24} color={dark.foreground} strokeWidth={1.25} />
+          </Pressable>
+        </View>
         <ProtectedLine text={t("protection.notice")} tone="dark" />
       </View>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: dark.canvas },
-  photo: { flex: 1 },
-  spinner: { position: "absolute", top: "50%", alignSelf: "center" },
   pressed: { opacity: 0.7 },
+  disabled: { opacity: 0.35 },
   top: {
     flexDirection: "row",
     alignItems: "center",
@@ -293,7 +306,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
   },
+  controls: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  navButton: {
+    width: 52,
+    height: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: dark.border,
+    backgroundColor: dark.surface,
+  },
+  heartSpace: { flex: 1 },
   heartButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -317,22 +343,5 @@ const styles = StyleSheet.create({
     color: dark.foreground,
     fontSize: 16,
   },
-  notice: {
-    position: "absolute",
-    left: spacing.md,
-    right: spacing.md,
-    bottom: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.sm,
-    backgroundColor: dark.surface,
-    borderWidth: 1,
-    borderColor: dark.border,
-  },
-  noticeText: {
-    fontFamily: fonts.sans,
-    color: dark.foreground,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-    textAlign: "center",
-  },
+  notice: { bottom: spacing.md },
 });

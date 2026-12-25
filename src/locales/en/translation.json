@@ -57,7 +57,10 @@
     "selectedCodes": "Your photo codes",
     "selectedCodesHint": "Use them to talk about a photo with your photographer.",
     "protected": "Private gallery · protected by Nayra",
-    "retry": "Try again"
+    "retry": "Try again",
+    "counterLabel": "Photo {{current}} of {{total}}",
+    "photoFailed": "We couldn't load this photo.",
+    "saveFailed": "Couldn't save."
   },
   "sections": {
     "other": "More photos",

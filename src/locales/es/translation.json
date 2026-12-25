@@ -57,7 +57,10 @@
     "selectedCodes": "Códigos de tus fotos",
     "selectedCodesHint": "Úsalos para hablar de una foto con tu fotógrafo.",
     "protected": "Galería privada · protegida por Nayra",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "counterLabel": "Foto {{current}} de {{total}}",
+    "photoFailed": "No pudimos cargar esta foto.",
+    "saveFailed": "No se pudo guardar."
   },
   "sections": {
     "other": "Más fotos",
