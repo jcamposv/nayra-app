@@ -53,10 +53,11 @@ test("con letra muy grande, la favorita ocupa su propia fila a todo el ancho y p
   try {
     const heart = controls.button("gallery.unselect");
     const prev = controls.button("gallery.prev");
+    // Con `ok` y no `equal`: si falla, no imprime el árbol entero.
     // El corazón ya no comparte fila con los botones de pasar.
-    assert.notEqual(heart.parent, prev.parent);
+    assert.ok(heart.parent !== prev.parent);
     assert.deepEqual(labels(prev.parent), ["gallery.prev", "gallery.next"]);
-    assert.equal(heart.parent, prev.parent?.parent);
+    assert.ok(heart.parent === prev.parent?.parent);
     // Sin fila ni ancho repartido: el disco queda encima de la etiqueta.
     const style = flat(heart.props.style({ pressed: false }));
     assert.equal(style.flexDirection, undefined);

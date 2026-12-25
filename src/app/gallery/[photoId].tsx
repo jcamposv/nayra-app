@@ -96,9 +96,12 @@ export default function PhotoViewerScreen() {
   const onZoomChange = useCallback((id: string, zoomed: boolean) => {
     setZoomedId((prev) => (zoomed ? id : prev === id ? null : prev));
     // Si la lista alcanzó a moverse antes de quedar bloqueada, vuelve a su
-    // página al soltarla.
+    // página al soltarla; a la de destino si aún iba hacia otra con los botones.
     if (!zoomed) {
-      void listRef.current?.scrollToIndex({ index: indexRef.current, animated: true });
+      void listRef.current?.scrollToIndex({
+        index: targetRef.current ?? indexRef.current,
+        animated: true,
+      });
     }
   }, []);
 

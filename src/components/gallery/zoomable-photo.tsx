@@ -102,7 +102,13 @@ export function ZoomablePhoto({
       y.set(next.y);
     })
     .onEnd(() => {
-      if (scale.get() > ZOOMED_FROM) return;
+      // Siempre avisa del estado final: el pellizco puede ampliar sin que el
+      // gesto de dos dedos haya avisado (se levantó un dedo y se volvió a
+      // apoyar), y la pantalla no debe creer que la foto sigue sin ampliar.
+      if (scale.get() > ZOOMED_FROM) {
+        scheduleOnRN(onZoomChange, true);
+        return;
+      }
       scale.set(withTiming(1, { duration: SNAP_MS }));
       x.set(withTiming(0, { duration: SNAP_MS }));
       y.set(withTiming(0, { duration: SNAP_MS }));
