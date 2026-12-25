@@ -126,8 +126,11 @@ export function ZoomablePhoto({
     // `enabled(zoomed)` el cambio a veces no llegaba al gesto al quitar el
     // zoom: seguía vivo y le quitaba a la lista el gesto de pasar de foto.
     .manualActivation(true)
-    .onTouchesMove((_event, manager) => {
-      if (scale.get() > 1) manager.activate();
+    .onTouchesMove((event, manager) => {
+      // Activar a mano se salta `maxPointers` en iOS: con dos dedos hay que
+      // descartarlo aquí, o competiría con el pellizco.
+      const oneFinger = event.numberOfTouches === 1 && !twoFingers.get();
+      if (oneFinger && scale.get() > 1) manager.activate();
       else manager.fail();
     })
     .onStart(() => {
@@ -135,6 +138,8 @@ export function ZoomablePhoto({
       startY.set(y.get());
     })
     .onUpdate((event) => {
+      // Ya arrastraba y bajó el segundo dedo: desde ahí manda el pellizco.
+      if (twoFingers.get()) return;
       const next = panTo(
         { scale: scale.get(), x: startX.get(), y: startY.get() },
         { x: event.translationX, y: event.translationY },
