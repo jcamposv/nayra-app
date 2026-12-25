@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { thumbnails } from "../../scripts/test/gallery-runtime.ts";
+import { selections, thumbnails } from "../../scripts/test/gallery-runtime.ts";
 
 const { GalleryProvider, useGallery } = await import("./gallery-context.tsx");
 const expiresAt = "2099-01-01T00:00:00.000Z";
@@ -102,6 +102,36 @@ test("GalleryProvider atiende un fallo de imagen al terminar el lote que contien
     assert.deepEqual(urls.mock.calls.map(({ arguments: args }) => args[1]), [
       ["generando", "visible"], ["visible"],
     ]);
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("GalleryProvider marca la favorita al instante y la revierte si no se pudo guardar", async (context) => {
+  const saving = Promise.withResolvers<{ selected: boolean; count: number }>();
+  const toggles = context.mock.method(selections, "toggle", () => saving.promise);
+  const app = await mountGallery(context);
+  try {
+    let result!: Promise<string>;
+    await act(async () => {
+      result = app.gallery().toggle("foto-1");
+    });
+    assert.equal(app.gallery().selected.has("foto-1"), true);
+    // Un segundo toque mientras se guarda no manda otro cambio.
+    await act(async () => void app.gallery().toggle("foto-1"));
+    assert.equal(toggles.mock.callCount(), 1);
+
+    await act(async () => saving.reject(new Error("Sin conexión")));
+    assert.equal(await result, "error");
+    assert.equal(app.gallery().selected.has("foto-1"), false);
+
+    // «Reintentar»: con red, queda guardada.
+    toggles.mock.mockImplementation(async () => ({ selected: true, count: 1 }));
+    await act(async () => {
+      result = app.gallery().toggle("foto-1");
+    });
+    assert.equal(await result, "ok");
+    assert.equal(app.gallery().selected.has("foto-1"), true);
   } finally {
     await app.unmount();
   }

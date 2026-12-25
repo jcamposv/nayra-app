@@ -349,20 +349,39 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     }
   }, [expire]);
 
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+  // Fotos con el cambio en camino: un segundo toque no manda otro.
+  const toggling = useRef<Set<string>>(new Set());
+
+  /**
+   * El corazón cambia al instante y se confirma con el servidor. Si falla,
+   * vuelve a como estaba y quien llama avisa (ver `useFavoriteToggle`).
+   */
   const toggle = useCallback<GalleryState["toggle"]>(
     async (photoId) => {
       const token = tokenRef.current;
       if (!token) return "error";
-      try {
-        const result = await toggleSelectionApi(token, photoId);
+      if (toggling.current.has(photoId)) return "ok";
+      toggling.current.add(photoId);
+      const was = selectedRef.current.has(photoId);
+      const mark = (on: boolean) =>
         setSelected((prev) => {
+          if (prev.has(photoId) === on) return prev;
           const next = new Set(prev);
-          if (result.selected) next.add(photoId);
+          if (on) next.add(photoId);
           else next.delete(photoId);
           return next;
         });
+      mark(!was);
+      try {
+        const result = await toggleSelectionApi(token, photoId);
+        mark(result.selected);
         return "ok";
       } catch (cause) {
+        mark(was);
         if (cause instanceof ApiError) {
           if (cause.code === "session_invalid") {
             void expire();
@@ -377,6 +396,8 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
           }
         }
         return "error";
+      } finally {
+        toggling.current.delete(photoId);
       }
     },
     [expire, refresh],

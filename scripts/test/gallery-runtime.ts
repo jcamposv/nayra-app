@@ -1,7 +1,11 @@
 // Sustituye las peticiones, la sesión y la navegación al montar GalleryProvider en Node.
 import { registerHooks } from "node:module";
 import { useEffect } from "react";
-import type { fetchPhotoUrls as requestPhotoUrls, fetchPreview as requestPreview } from "../../src/api/client.ts";
+import type {
+  fetchPhotoUrls as requestPhotoUrls,
+  fetchPreview as requestPreview,
+  toggleSelection as requestToggle,
+} from "../../src/api/client.ts";
 import "./download-grid-runtime.ts";
 
 export const AppState = { addEventListener: () => ({ remove() {} }) };
@@ -16,7 +20,10 @@ export const fetchManifest = async () => ({ session, manifest: { thumbs: [], sel
 export const listSessions = async () => [];
 export const removeSession = async () => {};
 export const submitSelection = async () => ({});
-export const toggleSelection = async () => ({});
+export const selections: { toggle: typeof requestToggle } = {
+  toggle: async () => { throw new Error("Cambio de favorita inesperado"); },
+};
+export const toggleSelection: typeof requestToggle = (...args) => selections.toggle(...args);
 export class ApiError extends Error {}
 
 export const thumbnails: { urls: typeof requestPhotoUrls; preview: typeof requestPreview } = {
