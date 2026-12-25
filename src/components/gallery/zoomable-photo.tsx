@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -8,10 +8,24 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { clampOffset, doubleTapTo, fitContain, panTo, pinchTo } from "@/lib/zoom-math";
+import {
+  clampOffset,
+  doubleTapTo,
+  fitContain,
+  panTo,
+  pinchTo,
+  touchSpan,
+} from "@/lib/zoom-math";
 
 const SNAP_MS = 180;
 const DOUBLE_TAP_DELAY_MS = 300;
+/**
+ * En iOS la escala sale de la distancia real entre los dedos. Su reconocedor
+ * de pellizco deja la escala fija en 1 cuando los dedos se desplazan mucho
+ * más de lo que se abren (lo toma por un arrastre de dos dedos), y la foto no
+ * ampliaba aunque los dedos se abrieran al doble.
+ */
+const SCALE_FROM_TOUCHES = Platform.OS === "ios";
 /** Por debajo de esto, al soltar se considera que ya no hay zoom. */
 const ZOOMED_FROM = 1.05;
 
@@ -54,6 +68,8 @@ export function ZoomablePhoto({
   const focalStartY = useSharedValue(0);
   const twoFingers = useSharedValue(false);
   const tapBlocked = useSharedValue(false);
+  const span = useSharedValue(0);
+  const spanStart = useSharedValue(0);
 
   const stage = { width, height };
   const image = fitContain(stage, ratio);
@@ -82,7 +98,16 @@ export function ZoomablePhoto({
   }, [width, height, imageWidth, imageHeight, scale, x, y]);
 
   const pinch = Gesture.Pinch()
+    .onTouchesDown((event) => {
+      const next = touchSpan(event.allTouches);
+      if (next > 0) span.set(next);
+    })
+    .onTouchesMove((event) => {
+      const next = touchSpan(event.allTouches);
+      if (next > 0) span.set(next);
+    })
     .onStart((event) => {
+      spanStart.set(span.get());
       startScale.set(scale.get());
       startX.set(x.get());
       startY.set(y.get());
@@ -93,11 +118,12 @@ export function ZoomablePhoto({
       // Al levantar un dedo el centro del gesto salta al que queda: sin esto
       // la foto daría un brinco al soltar.
       if (event.numberOfPointers < 2) return;
+      const fromTouches = SCALE_FROM_TOUCHES && spanStart.get() > 0;
       const next = pinchTo(
         { scale: startScale.get(), x: startX.get(), y: startY.get() },
         { x: focalStartX.get(), y: focalStartY.get() },
         { x: event.focalX - width / 2, y: event.focalY - height / 2 },
-        event.scale,
+        fromTouches ? span.get() / spanStart.get() : event.scale,
         { width, height },
         { width: imageWidth, height: imageHeight },
       );

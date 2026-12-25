@@ -80,6 +80,14 @@ export function pinchTo(
   return { scale, x: offset.x, y: offset.y };
 }
 
+/** Distancia entre los dos primeros dedos; 0 si hay menos de dos. */
+export function touchSpan(touches: readonly Point[]): number {
+  "worklet";
+  const [a, b] = touches;
+  if (!a || !b) return 0;
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 /** Arrastre de un dedo con zoom. */
 export function panTo(start: Zoom, translation: Point, stage: Size, image: Size): Point {
   "worklet";

@@ -8,6 +8,7 @@ import {
   MAX_SCALE,
   panTo,
   pinchTo,
+  touchSpan,
   type Point,
   type Zoom,
 } from "./zoom-math.ts";
@@ -95,5 +96,21 @@ describe("doubleTapTo", () => {
     const image = fitContain(stage, 2); // 400 × 200
     const next = doubleTapTo({ x: 0, y: 350 }, stage, image);
     assert.equal(next.y, 0);
+  });
+});
+
+describe("touchSpan", () => {
+  it("mide la distancia entre los dos dedos", () => {
+    assert.equal(touchSpan([{ x: 70, y: 400 }, { x: 130, y: 400 }]), 60);
+    assert.equal(touchSpan([{ x: 0, y: 0 }, { x: 30, y: 40 }]), 50);
+  });
+  it("con los dedos desplazándose juntos, la escala sale solo de cuánto se abren", () => {
+    const start = touchSpan([{ x: 70, y: 400 }, { x: 130, y: 400 }]);
+    const end = touchSpan([{ x: 240, y: 400 }, { x: 360, y: 400 }]);
+    assert.equal(end / start, 2);
+  });
+  it("con menos de dos dedos no hay distancia", () => {
+    assert.equal(touchSpan([]), 0);
+    assert.equal(touchSpan([{ x: 10, y: 10 }]), 0);
   });
 });
