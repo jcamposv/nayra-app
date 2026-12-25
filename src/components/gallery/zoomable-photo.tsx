@@ -53,6 +53,7 @@ export function ZoomablePhoto({
   const focalStartX = useSharedValue(0);
   const focalStartY = useSharedValue(0);
   const twoFingers = useSharedValue(false);
+  const tapBlocked = useSharedValue(false);
 
   const stage = { width, height };
   const image = fitContain(stage, ratio);
@@ -154,8 +155,13 @@ export function ZoomablePhoto({
     .numberOfTaps(2)
     // El valor por defecto (200 ms) deja fuera a quien toca con calma.
     .maxDelay(DOUBLE_TAP_DELAY_MS)
+    .onBegin(() => {
+      tapBlocked.set(false);
+    })
     .onEnd((event, success) => {
-      if (!success) return;
+      // Dos dedos que bajan uno tras otro cuentan como dos toques (en iOS
+      // cada dedo que baja suma uno): eso es un pellizco, no un doble toque.
+      if (!success || tapBlocked.get()) return;
       if (scale.get() > 1) {
         scale.set(withTiming(1, { duration: SNAP_MS }));
         x.set(withTiming(0, { duration: SNAP_MS }));
@@ -182,7 +188,9 @@ export function ZoomablePhoto({
   // la lista pasa de foto como siempre.
   const hold = Gesture.Manual()
     .onTouchesDown((event, manager) => {
-      if (event.numberOfTouches < 2 || twoFingers.get()) return;
+      if (event.numberOfTouches < 2) return;
+      tapBlocked.set(true);
+      if (twoFingers.get()) return;
       twoFingers.set(true);
       manager.activate();
       scheduleOnRN(onZoomChange, true);
