@@ -14,16 +14,17 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Heart, X } from "lucide-react-native";
+import { X } from "lucide-react-native";
 
 import type { PhotoMeta } from "@/api/client";
 import { FavoriteNotice } from "@/components/gallery/favorite-notice";
+import { ViewerControls } from "@/components/gallery/viewer-controls";
 import { ViewerPage } from "@/components/gallery/viewer-page";
 import { PhotoCodeLabel } from "@/components/photo-code-label";
 import { ProtectedLine } from "@/components/protected-line";
 import { selectionLocked } from "@/lib/cover";
 import { useGallery } from "@/lib/gallery-context";
-import { colors, dark, fonts, fontSize, radius, spacing } from "@/lib/theme";
+import { dark, fonts, fontSize, spacing } from "@/lib/theme";
 import { useFavoriteToggle } from "@/lib/use-favorite-toggle";
 import { usePhotoPreviews } from "@/lib/use-photo-previews";
 
@@ -94,6 +95,11 @@ export default function PhotoViewerScreen() {
 
   const onZoomChange = useCallback((id: string, zoomed: boolean) => {
     setZoomedId((prev) => (zoomed ? id : prev === id ? null : prev));
+    // Si la lista alcanzó a moverse antes de quedar bloqueada, vuelve a su
+    // página al soltarla.
+    if (!zoomed) {
+      void listRef.current?.scrollToIndex({ index: indexRef.current, animated: true });
+    }
   }, []);
 
   const goBy = useCallback(
@@ -143,6 +149,10 @@ export default function PhotoViewerScreen() {
   const current = photos[index];
   const isSelected = current ? selected.has(current.id) : false;
   const locked = manifest ? selectionLocked(manifest.gallery) : false;
+  const currentId = current?.id;
+  const onFavorite = useCallback(() => {
+    if (currentId) void onToggle(currentId, !isSelected);
+  }, [currentId, isSelected, onToggle]);
 
   // Quien no ve la tarjeta de error tiene que enterarse de que la foto que
   // tiene delante no cargó.
@@ -241,62 +251,14 @@ export default function PhotoViewerScreen() {
       </View>
 
       <View style={styles.bottom}>
-        {/* Fuera de la foto y siempre visibles: pasar no depende del gesto. */}
-        <View style={styles.controls}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("gallery.prev")}
-            accessibilityState={{ disabled: index === 0 }}
-            disabled={index === 0}
-            onPress={goPrev}
-            style={({ pressed }) => [
-              styles.navButton,
-              pressed && styles.pressed,
-              index === 0 && styles.disabled,
-            ]}
-          >
-            <ChevronLeft size={24} color={dark.foreground} strokeWidth={1.25} />
-          </Pressable>
-          {current && !locked ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t(
-                isSelected ? "gallery.unselect" : "gallery.select",
-              )}
-              accessibilityState={{ selected: isSelected }}
-              onPress={() => void onToggle(current.id, !isSelected)}
-              style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}
-            >
-              <View style={[styles.heartDisc, isSelected && styles.heartDiscSelected]}>
-                <Heart
-                  size={16}
-                  strokeWidth={1.5}
-                  color={isSelected ? colors.wine : dark.foreground}
-                  fill={isSelected ? colors.wine : "transparent"}
-                />
-              </View>
-              <Text style={styles.heartLabel}>
-                {t(isSelected ? "gallery.unselect" : "gallery.select")}
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.heartSpace} />
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("gallery.next")}
-            accessibilityState={{ disabled: index >= total - 1 }}
-            disabled={index >= total - 1}
-            onPress={goNext}
-            style={({ pressed }) => [
-              styles.navButton,
-              pressed && styles.pressed,
-              index >= total - 1 && styles.disabled,
-            ]}
-          >
-            <ChevronRight size={24} color={dark.foreground} strokeWidth={1.25} />
-          </Pressable>
-        </View>
+        <ViewerControls
+          canPrev={index > 0}
+          canNext={index < total - 1}
+          favorite={current && !locked ? isSelected : null}
+          onPrev={goPrev}
+          onNext={goNext}
+          onFavorite={onFavorite}
+        />
         <ProtectedLine text={t("protection.notice")} tone="dark" />
       </View>
     </GestureHandlerRootView>
@@ -306,7 +268,6 @@ export default function PhotoViewerScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: dark.canvas },
   pressed: { opacity: 0.7 },
-  disabled: { opacity: 0.35 },
   top: {
     flexDirection: "row",
     alignItems: "center",
@@ -346,48 +307,6 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
-  },
-  controls: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  navButton: {
-    width: 52,
-    height: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: dark.border,
-    backgroundColor: dark.surface,
-  },
-  heartSpace: { flex: 1 },
-  heartButton: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    // Con letra grande la etiqueta pasa a dos líneas y el botón crece.
-    minHeight: 52,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: dark.border,
-    backgroundColor: dark.surface,
-  },
-  heartDisc: {
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-  },
-  heartDiscSelected: { backgroundColor: colors.canvas },
-  heartLabel: {
-    fontFamily: fonts.sansSemibold,
-    color: dark.foreground,
-    fontSize: 16,
-    flexShrink: 1,
-    textAlign: "center",
   },
   notice: { bottom: spacing.md },
 });

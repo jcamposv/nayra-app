@@ -79,6 +79,11 @@ export const ViewerPage = memo(function ViewerPage({
         onZoomChange={zoom}
       >
         <Image
+          // Una vista nueva por foto. Al reciclar la celda, expo-image en iOS
+          // no cancela la descarga anterior si la fuente nueva es `null`: la
+          // foto de antes terminaba de bajar y se pintaba aquí, con el
+          // contador de esta.
+          key={id}
           source={url ? { uri: url, cacheKey: `${id}-preview` } : null}
           // La misma entrada de caché que la grilla: no se baja otra vez.
           placeholder={thumbUrl ? { uri: thumbUrl, cacheKey: id } : null}

@@ -52,6 +52,7 @@ export function ZoomablePhoto({
   const startY = useSharedValue(0);
   const focalStartX = useSharedValue(0);
   const focalStartY = useSharedValue(0);
+  const twoFingers = useSharedValue(false);
 
   const stage = { width, height };
   const image = fitContain(stage, ratio);
@@ -86,8 +87,6 @@ export function ZoomablePhoto({
       startY.set(y.get());
       focalStartX.set(event.focalX - width / 2);
       focalStartY.set(event.focalY - height / 2);
-      // Desde ya: la lista no debe moverse mientras se hace zoom.
-      scheduleOnRN(onZoomChange, true);
     })
     .onUpdate((event) => {
       const next = pinchTo(
@@ -154,6 +153,31 @@ export function ZoomablePhoto({
       scheduleOnRN(onZoomChange, true);
     });
 
+  // Dos dedos sobre la foto son siempre del zoom, se muevan como se muevan.
+  // El pellizco tarda en activarse (los dedos tienen que separarse un mínimo)
+  // y, si entretanto se desplazan en horizontal, la lista se lleva el gesto y
+  // cancela el pellizco. Este gesto se activa en cuanto baja el segundo dedo:
+  // un gesto activo le quita el toque a la lista. Con un dedo no se activa y
+  // la lista pasa de foto como siempre.
+  const hold = Gesture.Manual()
+    .onTouchesDown((event, manager) => {
+      if (event.numberOfTouches < 2 || twoFingers.get()) return;
+      twoFingers.set(true);
+      manager.activate();
+      scheduleOnRN(onZoomChange, true);
+    })
+    .onTouchesUp((event, manager) => {
+      if (twoFingers.get()) manager.end();
+      // Con un dedo nunca se activó: se cierra al levantarlo.
+      else if (event.numberOfTouches === 0) manager.fail();
+    })
+    .onFinalize(() => {
+      if (!twoFingers.get()) return;
+      twoFingers.set(false);
+      // Se soltó sin ampliar: la lista vuelve a quedar libre.
+      if (scale.get() <= ZOOMED_FROM) scheduleOnRN(onZoomChange, false);
+    });
+
   const animated = useAnimatedStyle(() => ({
     transform: [
       { translateX: x.get() },
@@ -163,7 +187,7 @@ export function ZoomablePhoto({
   }));
 
   return (
-    <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
+    <GestureDetector gesture={Gesture.Simultaneous(hold, pinch, pan, doubleTap)}>
       <View style={styles.fill} collapsable={false}>
         <Animated.View style={[styles.fill, animated]}>{children}</Animated.View>
       </View>
