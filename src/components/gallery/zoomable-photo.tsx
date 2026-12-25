@@ -89,6 +89,9 @@ export function ZoomablePhoto({
       focalStartY.set(event.focalY - height / 2);
     })
     .onUpdate((event) => {
+      // Al levantar un dedo el centro del gesto salta al que queda: sin esto
+      // la foto daría un brinco al soltar.
+      if (event.numberOfPointers < 2) return;
       const next = pinchTo(
         { scale: startScale.get(), x: startX.get(), y: startY.get() },
         { x: focalStartX.get(), y: focalStartY.get() },
@@ -173,9 +176,12 @@ export function ZoomablePhoto({
       scheduleOnRN(onZoomChange, true);
     })
     .onTouchesUp((event, manager) => {
+      // Sigue activo mientras quede un dedo: si el otro vuelve a apoyarse,
+      // la lista sigue quieta y el pellizco puede ampliar.
+      if (event.numberOfTouches > 0) return;
       if (twoFingers.get()) manager.end();
       // Con un dedo nunca se activó: se cierra al levantarlo.
-      else if (event.numberOfTouches === 0) manager.fail();
+      else manager.fail();
     })
     .onFinalize(() => {
       if (!twoFingers.get()) return;
