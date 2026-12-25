@@ -119,10 +119,17 @@ export function ZoomablePhoto({
     });
 
   const pan = Gesture.Pan()
-    .enabled(zoomed)
     // Un dedo: con dos manda el pinch, que también mueve la foto. Si los dos
     // escribieran el desplazamiento a la vez, la foto temblaría.
     .maxPointers(1)
+    // Solo arrastra con zoom, y lo decide aquí con la escala real. Con
+    // `enabled(zoomed)` el cambio a veces no llegaba al gesto al quitar el
+    // zoom: seguía vivo y le quitaba a la lista el gesto de pasar de foto.
+    .manualActivation(true)
+    .onTouchesMove((_event, manager) => {
+      if (scale.get() > 1) manager.activate();
+      else manager.fail();
+    })
     .onStart(() => {
       startX.set(x.get());
       startY.set(y.get());
