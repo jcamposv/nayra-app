@@ -14,16 +14,20 @@ import {
   fitContain,
   panTo,
   pinchTo,
+  touchCenter,
   touchSpan,
 } from "@/lib/zoom-math";
 
 const SNAP_MS = 180;
 const DOUBLE_TAP_DELAY_MS = 300;
 /**
- * En iOS la escala sale de la distancia real entre los dedos. Su reconocedor
- * de pellizco deja la escala fija en 1 cuando los dedos se desplazan mucho
- * más de lo que se abren (lo toma por un arrastre de dos dedos), y la foto no
- * ampliaba aunque los dedos se abrieran al doble.
+ * En iOS el pellizco se mide con los dedos reales: la escala sale de la
+ * distancia entre ellos y el centro, de su punto medio. Su reconocedor deja
+ * la escala fija en 1 cuando los dedos se desplazan mucho más de lo que se
+ * abren (lo toma por un arrastre de dos dedos), y la foto no ampliaba aunque
+ * los dedos se abrieran al doble. Y cuando un dedo se levanta o se apoya,
+ * lleva su centro poco a poco al sitio nuevo: la foto se deslizaba con los
+ * dedos quietos.
  */
 const SCALE_FROM_TOUCHES = Platform.OS === "ios";
 /** Por debajo de esto, al soltar se considera que ya no hay zoom. */
@@ -70,6 +74,9 @@ export function ZoomablePhoto({
   const tapBlocked = useSharedValue(false);
   const span = useSharedValue(0);
   const spanStart = useSharedValue(0);
+  const centerX = useSharedValue(0);
+  const centerY = useSharedValue(0);
+  const rebase = useSharedValue(false);
 
   const stage = { width, height };
   const image = fitContain(stage, ratio);
@@ -98,31 +105,39 @@ export function ZoomablePhoto({
   }, [width, height, imageWidth, imageHeight, scale, x, y]);
 
   const pinch = Gesture.Pinch()
-    .onTouchesDown((event) => {
-      const next = touchSpan(event.allTouches);
-      if (next > 0) span.set(next);
-    })
-    .onTouchesMove((event) => {
-      const next = touchSpan(event.allTouches);
-      if (next > 0) span.set(next);
-    })
     .onStart((event) => {
+      const fromTouches = SCALE_FROM_TOUCHES && span.get() > 0;
+      rebase.set(false);
       spanStart.set(span.get());
       startScale.set(scale.get());
       startX.set(x.get());
       startY.set(y.get());
-      focalStartX.set(event.focalX - width / 2);
-      focalStartY.set(event.focalY - height / 2);
+      focalStartX.set((fromTouches ? centerX.get() : event.focalX) - width / 2);
+      focalStartY.set((fromTouches ? centerY.get() : event.focalY) - height / 2);
     })
     .onUpdate((event) => {
       // Al levantar un dedo el centro del gesto salta al que queda: sin esto
       // la foto daría un brinco al soltar.
       if (event.numberOfPointers < 2) return;
       const fromTouches = SCALE_FROM_TOUCHES && spanStart.get() > 0;
+      const focalX = (fromTouches ? centerX.get() : event.focalX) - width / 2;
+      const focalY = (fromTouches ? centerY.get() : event.focalY) - height / 2;
+      if (rebase.get()) {
+        // Sin distancia nueva todavía: espera a que los dedos se muevan.
+        if (span.get() === 0) return;
+        rebase.set(false);
+        spanStart.set(span.get());
+        startScale.set(scale.get());
+        startX.set(x.get());
+        startY.set(y.get());
+        focalStartX.set(focalX);
+        focalStartY.set(focalY);
+        return;
+      }
       const next = pinchTo(
         { scale: startScale.get(), x: startX.get(), y: startY.get() },
         { x: focalStartX.get(), y: focalStartY.get() },
-        { x: event.focalX - width / 2, y: event.focalY - height / 2 },
+        { x: focalX, y: focalY },
         fromTouches ? span.get() / spanStart.get() : event.scale,
         { width, height },
         { width: imageWidth, height: imageHeight },
@@ -144,6 +159,41 @@ export function ZoomablePhoto({
       y.set(withTiming(0, { duration: SNAP_MS }));
       scheduleOnRN(onZoomChange, false);
     });
+
+  if (SCALE_FROM_TOUCHES) {
+    // En iOS el pellizco sigue vivo mientras quede un dedo y no vuelve a
+    // empezar cuando el otro se apoya de nuevo. Al cambiar los dedos que se
+    // miden hay que tomar otra vez la base: si no, la escala se calcularía
+    // con la distancia nueva contra la vieja y la foto cambiaría de tamaño
+    // de golpe.
+    // Fuera de la cadena de `Gesture.Pinch()` no se convierten solas en
+    // worklets: sin la marca correrían en otro hilo, a destiempo.
+    pinch
+      .onTouchesDown((event) => {
+        "worklet";
+        const center = touchCenter(event.allTouches);
+        if (!center) return;
+        span.set(touchSpan(event.allTouches));
+        centerX.set(center.x);
+        centerY.set(center.y);
+        if (event.numberOfTouches >= 2) rebase.set(true);
+      })
+      .onTouchesMove((event) => {
+        "worklet";
+        const center = touchCenter(event.allTouches);
+        if (!center) return;
+        span.set(touchSpan(event.allTouches));
+        centerX.set(center.x);
+        centerY.set(center.y);
+      })
+      .onTouchesUp((event) => {
+        "worklet";
+        // Con tres dedos, al levantar uno cambia la pareja que se mide.
+        if (event.numberOfTouches < 2) return;
+        span.set(0);
+        rebase.set(true);
+      });
+  }
 
   const pan = Gesture.Pan()
     // Un dedo: con dos manda el pinch, que también mueve la foto. Si los dos

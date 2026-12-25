@@ -88,6 +88,14 @@ export function touchSpan(touches: readonly Point[]): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Punto medio entre los dos primeros dedos; `null` si hay menos de dos. */
+export function touchCenter(touches: readonly Point[]): Point | null {
+  "worklet";
+  const [a, b] = touches;
+  if (!a || !b) return null;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
 /** Arrastre de un dedo con zoom. */
 export function panTo(start: Zoom, translation: Point, stage: Size, image: Size): Point {
   "worklet";

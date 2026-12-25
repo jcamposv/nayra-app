@@ -8,6 +8,7 @@ import {
   MAX_SCALE,
   panTo,
   pinchTo,
+  touchCenter,
   touchSpan,
   type Point,
   type Zoom,
@@ -96,6 +97,16 @@ describe("doubleTapTo", () => {
     const image = fitContain(stage, 2); // 400 × 200
     const next = doubleTapTo({ x: 0, y: 350 }, stage, image);
     assert.equal(next.y, 0);
+  });
+});
+
+describe("touchCenter", () => {
+  it("da el punto medio entre los dos dedos", () => {
+    assert.deepEqual(touchCenter([{ x: 91, y: 402 }, { x: 341, y: 440 }]), { x: 216, y: 421 });
+  });
+  it("con menos de dos dedos no hay punto medio", () => {
+    assert.equal(touchCenter([]), null);
+    assert.equal(touchCenter([{ x: 10, y: 10 }]), null);
   });
 });
 
